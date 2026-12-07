@@ -8,9 +8,21 @@ import Observation
 @MainActor
 @Observable
 final class LyricsService {
+    /// 노래방처럼 칠할 단위(단어나 음절).
+    struct Word: Equatable {
+        let start: Int     // 밀리초
+        let end: Int
+        let text: String
+        /// 앞 단어에 붙여 쓰는지(음절 단위일 때). 아니면 앞에 띄어쓰기.
+        let joined: Bool
+    }
+
     struct Line: Equatable {
         let time: Int      // 밀리초
+        var end: Int? = nil
         let text: String
+        /// 단어별 시간. 가사에 없으면 글자 수대로 고르게 나눠 채운다(timed 참고).
+        var words: [Word] = []
     }
 
     private(set) var lines: [Line] = []
@@ -25,7 +37,7 @@ final class LyricsService {
         trackID = track.id
         lines = []
         if let hit = cache[track.id] { lines = hit; return }
-        let found = await fetch(track)
+        let found = Self.timed(await fetch(track))
         guard trackID == track.id else { return }   // 그새 곡이 바뀌었으면 버린다
         cache[track.id] = found
         lines = found
@@ -194,45 +206,102 @@ final class LyricsService {
         private var inBody = false
         private var inLine = false
         private var start: Int?
-        private var text = ""
-        private var spans: [Bool] = []   // 열린 span 마다 배경 보컬인지
+        private var end: Int?
+        private var plain = ""
+        private var words: [Word] = []
+        private var spans: [String] = []   // 열린 span 마다 "word", "bg", "other"
+        private var wordStart: Int?
+        private var wordEnd: Int?
+        private var wordText = ""
+        private var inWord = false
+        private var spaceBefore = false
 
         private static func attr(_ a: [String: String], _ name: String) -> String? {
             a.first { $0.key == name || $0.key.hasSuffix(":" + name) }?.value
         }
         private static func local(_ n: String) -> String { n.split(separator: ":").last.map(String.init) ?? n }
+        private var inBackground: Bool { spans.contains("bg") }
 
         func parser(_ p: XMLParser, didStartElement name: String, namespaceURI: String?,
                     qualifiedName: String?, attributes a: [String: String] = [:]) {
             switch Self.local(name) {
             case "body": inBody = true
             case "p" where inBody:
-                inLine = true; text = ""; spans = []
+                inLine = true; plain = ""; words = []; spans = []; spaceBefore = false; inWord = false
                 start = LyricsService.clock(Self.attr(a, "begin"))
+                end = LyricsService.clock(Self.attr(a, "end"))
             case "span" where inLine:
-                let bg = Self.attr(a, "role") == "x-bg" || spans.contains(true)
-                spans.append(bg)
-                if !bg, start == nil { start = LyricsService.clock(Self.attr(a, "begin")) }
+                let begin = Self.attr(a, "begin")
+                if Self.attr(a, "role") == "x-bg" || inBackground {
+                    spans.append("bg")
+                } else if let begin, !inWord {
+                    spans.append("word")
+                    inWord = true
+                    wordStart = LyricsService.clock(begin)
+                    wordEnd = LyricsService.clock(Self.attr(a, "end"))
+                    wordText = ""
+                } else {
+                    spans.append("other")
+                }
             default: break
             }
         }
 
         func parser(_ p: XMLParser, foundCharacters s: String) {
-            guard inLine, !spans.contains(true) else { return }
-            text += s
+            guard inLine, !inBackground else { return }
+            if inWord { wordText += s; return }
+            if s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { spaceBefore = true }
+            plain += s
         }
 
         func parser(_ p: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
             switch Self.local(name) {
             case "body": inBody = false
-            case "span" where inLine: if !spans.isEmpty { spans.removeLast() }
+            case "span" where inLine:
+                guard let kind = spans.popLast() else { return }
+                if kind == "word" {
+                    let t = wordText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty, let ws = wordStart {
+                        let joined = !words.isEmpty && !spaceBefore && !wordText.hasPrefix(" ")
+                        words.append(Word(start: ws, end: max(wordEnd ?? ws, ws), text: t, joined: joined))
+                        spaceBefore = wordText.hasSuffix(" ")
+                    }
+                    inWord = false
+                }
             case "p" where inLine:
-                let clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                if let start, !clean.isEmpty { lines.append(Line(time: start, text: clean)) }
+                let text: String
+                if words.isEmpty {
+                    text = plain.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                } else {
+                    text = words.enumerated().map { i, w in (i == 0 || w.joined ? "" : " ") + w.text }.joined()
+                }
+                let s0 = start ?? words.first?.start
+                if let s0, !text.isEmpty {
+                    lines.append(Line(time: s0, end: end ?? words.last?.end, text: text, words: words))
+                }
                 inLine = false
             default: break
             }
         }
+    }
+
+    /// 단어별 시간이 없는 줄은, 그 줄 시작부터 끝(또는 다음 줄 조금 전)까지를 글자 수대로 나눠 단어에 준다.
+    nonisolated static func timed(_ lines: [Line]) -> [Line] {
+        var out = lines
+        for i in out.indices where out[i].words.isEmpty {
+            let start = out[i].time
+            let next = i + 1 < out.count ? out[i + 1].time - 150 : start + 5000
+            let until = max(start + 300, min(out[i].end ?? next, next))
+            let pieces = out[i].text.split(separator: " ").map(String.init)
+            let total = max(1, pieces.reduce(0) { $0 + $1.count })
+            var t = Double(start)
+            let per = Double(until - start) / Double(total)
+            out[i].words = pieces.map { w in
+                let ws = Int(t); t += per * Double(w.count)
+                return Word(start: ws, end: Int(t), text: w, joined: false)
+            }
+        }
+        return out
     }
 
     /// "[01:23.45] 가사" 줄들을 읽는다. 한 줄에 시간이 여러 개 있어도 된다.

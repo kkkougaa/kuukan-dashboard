@@ -42,33 +42,39 @@ struct NowPlayingPanel: View {
         .task(id: spotify.track?.id) { await lyrics.load(spotify.track) }
     }
 
-    /// 재생 버튼 아래 가사 한 줄(+ 다음 줄 흐리게). 곡 시간에 맞춰 바뀐다.
+    /// 재생 버튼 아래 가사. 지금 줄은 노래방처럼 부르는 만큼 칠해지고, 다음 줄은 흐리게.
     private func lyricsView(_ track: SpotifyService.Track) -> some View {
-        // 화면 갱신 간격만큼 살짝 앞당겨서 노래보다 늦지 않게.
-        let pos = lyrics.current(at: spotify.progress(at: now) + 300)
-        let cur = pos.now?.text ?? ""
-        return VStack(spacing: 6) {
-            Text(cur.isEmpty ? "♪" : cur)
-                .font(.app(size: 22, weight: .bold))
-                .foregroundStyle(.white)
+        // 1초 시계로는 칠하기가 뚝뚝 끊겨서, 가사만 화면 갱신마다 다시 그린다.
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            // 화면이 늦게 그려지는 만큼 살짝 앞당겨서 노래보다 늦지 않게.
+            let ms = spotify.progress(at: ctx.date) + 150
+            let pos = lyrics.current(at: ms)
+            VStack(spacing: 8) {
+                Group {
+                    if let line = pos.now, !line.words.isEmpty {
+                        KaraokeLine(line: line, ms: ms)
+                    } else {
+                        Text("♪").font(.app(size: 22, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                    }
+                }
                 .id("now-\(pos.now?.time ?? -1)")
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
                                         removal: .move(edge: .top).combined(with: .opacity)))
-            Text(pos.next?.text ?? " ")
-                .font(.app(size: 16, weight: .medium))
-                .foregroundStyle(Palette.dim)
-                .id("next-\(pos.next?.time ?? -1)")
-                .transition(.opacity)
+                Text(pos.next?.text ?? " ")
+                    .font(.app(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.28))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .id("next-\(pos.next?.time ?? -1)")
+                    .transition(.opacity)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 64)
+            .clipped()
+            .animation(.easeInOut(duration: 0.35), value: pos.now?.time)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("가사: \(pos.now?.text ?? "")")
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .frame(height: 64)
-        .clipped()
-        .animation(.easeInOut(duration: 0.35), value: pos.now?.time)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("가사: \(cur)")
     }
 
     /// 앨범아트. 두 손가락으로 오므리면 작아지고 벌리면 커진다(크기는 기억해 둔다).
@@ -274,5 +280,49 @@ struct QueueSheet: View {
                 Text(artists).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }
+    }
+}
+
+/// 노래방 가사 한 줄: 단어마다 부르는 시간만큼 왼쪽부터 하얗게 칠한다. 칸보다 길면 통째로 줄인다.
+private struct KaraokeLine: View {
+    let line: LyricsService.Line
+    let ms: Int
+    @State private var natural: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = natural > 0 ? min(1, geo.size.width / natural) : 1
+            HStack(spacing: 0) {
+                ForEach(Array(line.words.enumerated()), id: \.offset) { i, w in
+                    word((i == 0 || w.joined ? "" : " ") + w.text, fill: fill(w))
+                }
+            }
+            .fixedSize()
+            .background(GeometryReader { g in
+                Color.clear.onAppear { natural = g.size.width }
+                    .onChange(of: g.size.width) { _, v in natural = v }
+            })
+            .scaleEffect(scale)
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .frame(height: 30)
+    }
+
+    private func fill(_ w: LyricsService.Word) -> CGFloat {
+        if ms <= w.start { return 0 }
+        if ms >= w.end || w.end <= w.start { return 1 }
+        return CGFloat(ms - w.start) / CGFloat(w.end - w.start)
+    }
+
+    private func word(_ text: String, fill: CGFloat) -> some View {
+        let base = Text(text).font(.app(size: 22, weight: .bold))
+        return base
+            .foregroundStyle(.white.opacity(0.35))
+            .overlay(alignment: .leading) {
+                base.foregroundStyle(.white)
+                    .mask(alignment: .leading) {
+                        GeometryReader { g in Rectangle().frame(width: g.size.width * fill) }
+                    }
+            }
     }
 }
