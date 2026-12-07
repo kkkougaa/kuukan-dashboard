@@ -16,6 +16,8 @@ final class AppSettings {
     var msTenant: String { didSet { d.set(msTenant, forKey: "msTenant") } }
     var icsURL: String { didSet { d.set(icsURL, forKey: "icsURL") } }
     /// 마이크로소프트 로그인일 때 볼 일정(캘린더) 아이디들. 비어 있으면 내 기본 일정만.
+    /// 남이 공유해 준 일정까지 읽는 권한(Calendars.Read.Shared)을 요청할지. 회사에서 이 권한을 승인해 줘야 한다.
+    var msSharedCalendars: Bool { didSet { d.set(msSharedCalendars, forKey: "msSharedCalendars") } }
     var msCalendarIDs: [String] { didSet { d.set(msCalendarIDs, forKey: "msCalendarIDs") } }
     var meetingAlertMinutes: Int { didSet { d.set(meetingAlertMinutes, forKey: "meetingAlertMinutes") } }
 
@@ -40,6 +42,7 @@ final class AppSettings {
         msTenant = d.string(forKey: "msTenant") ?? "organizations"
         icsURL = d.string(forKey: "icsURL") ?? ""
         msCalendarIDs = d.stringArray(forKey: "msCalendarIDs") ?? []
+        msSharedCalendars = d.bool(forKey: "msSharedCalendars")
         albumArtSize = d.object(forKey: "albumArtSize") == nil ? 340 : d.double(forKey: "albumArtSize")
         meetingAlertMinutes = d.object(forKey: "meetingAlertMinutes") as? Int ?? 5
         workStart = d.object(forKey: "workStart") as? Int ?? 9 * 60

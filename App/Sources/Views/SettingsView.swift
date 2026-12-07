@@ -46,6 +46,11 @@ struct SettingsView: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("회사(테넌트) 아이디 · 모르면 비워 둬", text: $settings.msTenant)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Toggle("공유받은 팀 일정도 보기", isOn: $settings.msSharedCalendars)
+                            .onChange(of: settings.msSharedCalendars) { _, _ in
+                                // 받는 권한이 달라지니 다시 로그인해야 한다.
+                                if calendar.graphSignedIn { calendar.signOutGraph() }
+                            }
                         LabeledContent("돌아올 주소", value: CalendarService.redirectURI)
                             .textSelection(.enabled)
                         if calendar.graphSignedIn {

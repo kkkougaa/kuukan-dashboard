@@ -54,7 +54,8 @@ final class CalendarService {
             tokenURL: URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token")!,
             clientID: settings.msClientID,
             redirectURI: Self.redirectURI,
-            scopes: ["offline_access", "User.Read", "Calendars.Read", "Calendars.Read.Shared"],
+            scopes: ["offline_access", "User.Read", "Calendars.Read"]
+                + (settings.msSharedCalendars ? ["Calendars.Read.Shared"] : []),
             sendScopeOnRefresh: true))
     }
 
