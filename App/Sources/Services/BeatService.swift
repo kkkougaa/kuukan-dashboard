@@ -165,9 +165,10 @@ final class BeatService {
         while let buf = output.copyNextSampleBuffer() {
             if let block = CMSampleBufferGetDataBuffer(buf) {
                 let length = CMBlockBufferGetDataLength(block)
-                var chunk = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+                let count = length / MemoryLayout<Float>.size
+                var chunk = [Float](repeating: 0, count: count)
                 chunk.withUnsafeMutableBytes { raw in
-                    _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * MemoryLayout<Float>.size,
+                    _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * MemoryLayout<Float>.size,
                                                    destination: raw.baseAddress!)
                 }
                 samples += chunk
