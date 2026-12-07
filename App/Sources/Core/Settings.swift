@@ -32,6 +32,9 @@ final class AppSettings {
     // 클리커
     var clickerSound: Bool { didSet { d.set(clickerSound, forKey: "clickerSound") } }
     /// 앨범아트 크기(포인트). 앨범아트를 두 손가락으로 오므리거나 설정에서 바꾼다.
+    /// 노래에 맞춰 클리커가 머리를 까딱이는지, 박자를 얼마나 당기거나 늦출지(밀리초).
+    var clickerBeat: Bool { didSet { d.set(clickerBeat, forKey: "clickerBeat") } }
+    var beatOffset: Int { didSet { d.set(beatOffset, forKey: "beatOffset") } }
     var showLyrics: Bool { didSet { d.set(showLyrics, forKey: "showLyrics") } }
     var albumArtSize: Double { didSet { d.set(albumArtSize, forKey: "albumArtSize") } }
     static let albumArtRange: ClosedRange<Double> = 200...450
@@ -44,6 +47,8 @@ final class AppSettings {
         icsURL = d.string(forKey: "icsURL") ?? ""
         msCalendarIDs = d.stringArray(forKey: "msCalendarIDs") ?? []
         msSharedCalendars = d.bool(forKey: "msSharedCalendars")
+        clickerBeat = d.object(forKey: "clickerBeat") == nil ? true : d.bool(forKey: "clickerBeat")
+        beatOffset = d.integer(forKey: "beatOffset")
         showLyrics = d.object(forKey: "showLyrics") == nil ? true : d.bool(forKey: "showLyrics")
         albumArtSize = d.object(forKey: "albumArtSize") == nil ? 340 : d.double(forKey: "albumArtSize")
         meetingAlertMinutes = d.object(forKey: "meetingAlertMinutes") as? Int ?? 5

@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(SpotifyService.self) private var spotify
     @Environment(CalendarService.self) private var calendar
     @Environment(\.dismiss) private var dismiss
+    @Environment(BeatService.self) private var beats
+    private var beatStatus: String? { beats.status.isEmpty ? nil : "지금 곡 템포: " + beats.status }
 
     var body: some View {
         @Bindable var settings = settings
@@ -90,10 +92,16 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("딸깍 소리", isOn: $settings.clickerSound)
+                    Toggle("노래에 맞춰 머리 까딱", isOn: $settings.clickerBeat)
+                    if settings.clickerBeat {
+                        Stepper("박자 맞추기 \(settings.beatOffset > 0 ? "+" : "")\(settings.beatOffset)ms",
+                                value: $settings.beatOffset, in: -1000...1000, step: 50)
+                        if let st = beatStatus { Text(st).font(.footnote).foregroundStyle(.secondary) }
+                    }
                 } header: {
                     Text("클리커")
                 } footer: {
-                    Text("캐릭터는 캐릭터를 꾹 눌러서 .cvclk 파일을 고르면 바뀌어. 자리와 크기도 꾹 눌러서 옮길 수 있어.")
+                    Text("캐릭터는 캐릭터를 꾹 눌러서 .cvclk 파일을 고르면 바뀌어. 자리와 크기도 꾹 눌러서 옮길 수 있어. 머리 까딱은 곡 템포를 Deezer에서 찾아(곡 제목·가수를 보내) 맞추는데, 박이 떨어지는 자리는 짐작이라 어긋나면 박자 맞추기로 당기거나 늦춰줘.")
                 }
 
                 fontSection

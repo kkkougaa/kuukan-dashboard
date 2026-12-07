@@ -12,16 +12,20 @@ struct KuukanApp: App {
     @State private var media: MediaStore
     @State private var clicker: ClickerModel
     @State private var lyrics = LyricsService()
+    @State private var beats: BeatService
 
     init() {
         let s = AppSettings()
         _settings = State(initialValue: s)
         _workday = State(initialValue: WorkdayStore(settings: s))
-        _spotify = State(initialValue: SpotifyService(settings: s))
         _calendar = State(initialValue: CalendarService(settings: s))
         _weather = State(initialValue: WeatherService())
         _media = State(initialValue: MediaStore())
-        _clicker = State(initialValue: ClickerModel(settings: s))
+        let sp = SpotifyService(settings: s)
+        let ck = ClickerModel(settings: s)
+        _spotify = State(initialValue: sp)
+        _clicker = State(initialValue: ck)
+        _beats = State(initialValue: BeatService(spotify: sp, clicker: ck, settings: s))
     }
 
     var body: some Scene {
@@ -35,6 +39,7 @@ struct KuukanApp: App {
                 .environment(media)
                 .environment(clicker)
                 .environment(lyrics)
+                .environment(beats)
                 .preferredColorScheme(.dark)
                 .statusBarHidden()
                 .persistentSystemOverlays(.hidden)
@@ -43,6 +48,7 @@ struct KuukanApp: App {
                     UIApplication.shared.isIdleTimerDisabled = true
                     _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                     spotify.start()
+                    beats.start()
                     calendar.start()
                     weather.start()
                 }

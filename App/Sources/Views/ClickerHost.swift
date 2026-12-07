@@ -22,6 +22,7 @@ struct ClickerHost: UIViewRepresentable {
     func makeUIView(context: Context) -> ClickerWebView {
         let v = ClickerWebView()
         v.model = clicker
+        clicker.beatSink = { [weak v] st, iv in v?.beat(strength: st, interval: iv) }
         v.size = size
         v.mute = !settings.clickerSound
         v.onLongPress = onLongPress
@@ -166,6 +167,13 @@ final class ClickerWebView: UIView, WKScriptMessageHandler, WKNavigationDelegate
     func pushData() {
         guard ready, let p = payload() else { return }
         emit("data", p)
+    }
+
+    /// 노래 박자 한 번: 캐릭터가 머리를 까딱한다(neofreekemo 와 같은 신호).
+    func beat(strength: Double, interval: Double) {
+        guard ready else { return }
+        let st = max(0.05, min(1.0, strength)), iv = max(0.2, min(2.0, interval))
+        js(String(format: "window.__clk&&__clk.emit('react',{kind:'beat',strength:%.3f,interval:%.3f})", st, iv))
     }
 
     func say(_ text: String) {

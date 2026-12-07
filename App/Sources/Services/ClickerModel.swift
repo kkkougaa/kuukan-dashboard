@@ -35,6 +35,11 @@ final class ClickerModel {
     private(set) var charSize: Double = 150
     static let sizeRange: ClosedRange<Double> = 90...260
 
+    /// 박자 신호를 클리커 화면으로 보내는 곳(클리커 화면이 채운다).
+    @ObservationIgnored var beatSink: ((Double, Double) -> Void)?
+
+    func beat(strength: Double, interval: Double) { beatSink?(strength, interval) }
+
     private let settings: AppSettings
     private let d = UserDefaults.standard
     private var speechCount = 0
