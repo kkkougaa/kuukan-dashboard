@@ -12,13 +12,14 @@ struct RemoteImage: View {
     private static let cache = NSCache<NSURL, UIImage>()
 
     var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Color.white.opacity(0.06)
+        // 그림이 가로세로 비율대로 커지면서 자기 칸보다 커지지 않게, 빈 칸 위에 얹고 잘라낸다.
+        Color.white.opacity(image == nil ? 0.06 : 0)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
             }
-        }
+            .clipped()
         .task(id: url) {
             guard let url else { image = nil; return }
             if let hit = Self.cache.object(forKey: url as NSURL) { image = hit; return }

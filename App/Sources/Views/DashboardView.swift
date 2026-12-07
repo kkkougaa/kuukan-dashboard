@@ -17,8 +17,6 @@ struct DashboardView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            background
-
             HStack(spacing: 16) {
                 NowPlayingPanel(now: now, showSettings: $showSettings)
                     .frame(maxWidth: .infinity)
@@ -44,6 +42,8 @@ struct DashboardView: View {
                 .zIndex(2)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background { background }
         .overlay(alignment: .bottomLeading) { settingsButton }
         .ignoresSafeArea()
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -52,8 +52,9 @@ struct DashboardView: View {
 
     /// 유리 뒤로 비치는 배경: 지금 앨범아트를 크게 번지게 깐다.
     private var background: some View {
-        ZStack {
-            Color(red: 0.04, green: 0.04, blue: 0.055)
+        // 배경은 화면 크기를 절대 넘기지 않게 한다(넘기면 화면 전체가 위아래로 늘어난다).
+        Color(red: 0.04, green: 0.04, blue: 0.055).overlay {
+            ZStack {
             if let url = spotify.track?.artURL {
                 RemoteImage(url: url)
                     .scaleEffect(1.4)
@@ -67,7 +68,9 @@ struct DashboardView: View {
                     .blur(radius: 130).offset(x: 380, y: 260)
             }
             Color.black.opacity(0.25)
+            }
         }
+        .clipped()
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.8), value: spotify.track?.artURL)
     }
