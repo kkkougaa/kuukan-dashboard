@@ -8,6 +8,15 @@ struct Meeting: Identifiable, Equatable {
     var start: Date
     var end: Date
     var location: String
+    var calendar: String = ""
+}
+
+/// 마이크로소프트 계정에서 볼 수 있는 일정(캘린더) 하나. 남이 공유해 준 팀 일정도 여기 들어온다.
+struct OutlookCalendar: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var owner: String
+    var isDefault: Bool
 }
 
 /// 아웃룩 일정에서 다음 회의를 찾는다.
@@ -18,6 +27,9 @@ final class CalendarService {
     private(set) var upcoming: [Meeting] = []
     private(set) var lastError: String?
     private(set) var graphSignedIn = false
+    /// 로그인한 계정이 볼 수 있는 일정 목록(내 일정 + 공유받은 일정).
+    private(set) var calendars: [OutlookCalendar] = []
+    private(set) var loadingCalendars = false
 
     private let settings: AppSettings
     private var pollTask: Task<Void, Never>?
@@ -42,7 +54,7 @@ final class CalendarService {
             tokenURL: URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token")!,
             clientID: settings.msClientID,
             redirectURI: Self.redirectURI,
-            scopes: ["offline_access", "User.Read", "Calendars.Read"],
+            scopes: ["offline_access", "User.Read", "Calendars.Read", "Calendars.Read.Shared"],
             sendScopeOnRefresh: true))
     }
 
@@ -51,6 +63,7 @@ final class CalendarService {
             try await graphClient.signIn()
             graphSignedIn = true
             lastError = nil
+            await loadCalendars()
             await refresh()
         } catch {
             lastError = error.localizedDescription
@@ -61,6 +74,84 @@ final class CalendarService {
         graphClient.signOut()
         graphSignedIn = false
         upcoming = []
+        calendars = []
+    }
+
+    // MARK: 볼 일정 고르기
+
+    /// 지금 보고 있는 일정 아이디들. 아무것도 안 골랐으면 내 기본 일정.
+    var selectedCalendarIDs: Set<String> {
+        if !settings.msCalendarIDs.isEmpty { return Set(settings.msCalendarIDs) }
+        return Set(calendars.filter(\.isDefault).map(\.id))
+    }
+
+    func isSelected(_ c: OutlookCalendar) -> Bool { selectedCalendarIDs.contains(c.id) }
+
+    func setSelected(_ c: OutlookCalendar, _ on: Bool) {
+        var ids = selectedCalendarIDs
+        if on { ids.insert(c.id) } else { ids.remove(c.id) }
+        // 하나도 안 남으면 기본 일정으로 돌아간다.
+        settings.msCalendarIDs = calendars.map(\.id).filter { ids.contains($0) }
+        Task { await refresh() }
+    }
+
+    /// 내 일정과 공유받은 일정 목록을 받아 온다. 일정 그룹(다른 일정, 사람 일정 등) 안에 있는 것까지 다 모은다.
+    func loadCalendars() async {
+        guard graphSignedIn else { return }
+        loadingCalendars = true
+        defer { loadingCalendars = false }
+        struct Addr: Decodable { let name: String?; let address: String? }
+        struct C: Decodable { let id: String; let name: String?; let owner: Addr?; let isDefaultCalendar: Bool? }
+        struct G: Decodable { let calendars: [C]? }
+        struct R<T: Decodable>: Decodable { let value: [T] }
+        do {
+            let sel = "id,name,owner,isDefaultCalendar"
+            let mine: R<C> = try await graphGET("me/calendars?$select=\(sel)&$top=100")
+            var all = mine.value
+            if let groups: R<G> = try? await graphGET("me/calendarGroups?$expand=calendars($select=\(sel))&$top=50") {
+                all += groups.value.flatMap { $0.calendars ?? [] }
+            }
+            var seen = Set<String>()
+            calendars = all.compactMap { c in
+                guard seen.insert(c.id).inserted else { return nil }
+                return OutlookCalendar(id: c.id, name: c.name ?? "(이름 없음)",
+                                       owner: c.owner?.name ?? c.owner?.address ?? "",
+                                       isDefault: c.isDefaultCalendar ?? false)
+            }
+            .sorted { ($0.isDefault ? 0 : 1, $0.name) < ($1.isDefault ? 0 : 1, $1.name) }
+            // 없어진 일정은 골라둔 목록에서도 뺀다.
+            let known = Set(calendars.map(\.id))
+            let kept = settings.msCalendarIDs.filter { known.contains($0) }
+            if kept != settings.msCalendarIDs { settings.msCalendarIDs = kept }
+        } catch {
+            lastError = error.localizedDescription
+            graphSignedIn = graphClient.isSignedIn
+        }
+    }
+
+    private func graphGET<T: Decodable>(_ path: String, timezoneUTC: Bool = false) async throws -> T {
+        let token = try await graphClient.validAccessToken()
+        guard let url = URL(string: "https://graph.microsoft.com/v1.0/" + path) else {
+            throw SpotifyError.message("일정 주소가 이상해.")
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if timezoneUTC { req.setValue("outlook.timezone=\"UTC\"", forHTTPHeaderField: "Prefer") }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 {
+            throw SpotifyError.message("마이크로소프트 로그인이 풀렸어. 설정에서 연결 끊기 → 다시 로그인해줘.")
+        }
+        if code == 403 {
+            throw SpotifyError.message("이 일정을 읽을 권한이 없어. 앱 등록에 Calendars.Read.Shared 를 넣고 다시 로그인해줘.")
+        }
+        guard code == 200 else { throw GraphStatus(code: code) }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private struct GraphStatus: LocalizedError {
+        let code: Int
+        var errorDescription: String? { "일정 오류 \(code)" }
     }
 
     func start() {
@@ -98,25 +189,23 @@ final class CalendarService {
     // MARK: 마이크로소프트 일정
 
     private func fetchGraph(from: Date, to: Date) async throws -> [Meeting] {
-        let token = try await graphClient.validAccessToken()
+        if calendars.isEmpty { await loadCalendars() }
         let iso = ISO8601DateFormatter()
-        var comps = URLComponents(string: "https://graph.microsoft.com/v1.0/me/calendarView")!
-        comps.queryItems = [
-            URLQueryItem(name: "startDateTime", value: iso.string(from: from)),
-            URLQueryItem(name: "endDateTime", value: iso.string(from: to)),
-            URLQueryItem(name: "$orderby", value: "start/dateTime"),
-            URLQueryItem(name: "$top", value: "30"),
-            URLQueryItem(name: "$select", value: "id,subject,start,end,location,isCancelled,showAs")
-        ]
-        var req = URLRequest(url: comps.url!)
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("outlook.timezone=\"UTC\"", forHTTPHeaderField: "Prefer")
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 401 || code == 403 {
-            throw SpotifyError.message("회사 계정에서 일정 읽기를 허용하지 않았어. 일정 게시 링크를 써봐.")
+        let query = "startDateTime=\(iso.string(from: from))&endDateTime=\(iso.string(from: to))"
+            + "&$orderby=start/dateTime&$top=50"
+            + "&$select=id,subject,start,end,location,isCancelled,showAs"
+        let picked = settings.msCalendarIDs
+        // 고른 게 없으면 내 기본 일정(초대받은 회의도 여기 다 들어온다).
+        var targets: [(path: String, name: String)] = []
+        if picked.isEmpty {
+            targets = [("me/calendarView?" + query, "")]
+        } else {
+            for id in picked {
+                let enc = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_.~"))) ?? id
+                let name = calendars.first { $0.id == id }.map { $0.isDefault ? "" : $0.name } ?? ""
+                targets.append(("me/calendars/\(enc)/calendarView?" + query, name))
+            }
         }
-        guard code == 200 else { throw SpotifyError.message("일정 오류 \(code)") }
 
         struct DT: Decodable { let dateTime: String }
         struct Loc: Decodable { let displayName: String? }
@@ -125,19 +214,36 @@ final class CalendarService {
             let location: Loc?; let isCancelled: Bool?; let showAs: String?
         }
         struct R: Decodable { let value: [E] }
-        let r = try JSONDecoder().decode(R.self, from: data)
 
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return r.value.compactMap { (e: E) -> Meeting? in
-            guard e.isCancelled != true, e.showAs != "free",
-                  let s = f.date(from: String(e.start.dateTime.prefix(19))),
-                  let en = f.date(from: String(e.end.dateTime.prefix(19))) else { return nil }
-            return Meeting(id: e.id, title: e.subject ?? "(제목 없음)", start: s, end: en,
-                           location: e.location?.displayName ?? "")
+
+        var out: [Meeting] = []
+        var seen = Set<String>()
+        var firstError: Error?
+        var anyOK = false
+        for t in targets {
+            let r: R
+            do { r = try await graphGET(t.path, timezoneUTC: true); anyOK = true }
+            catch { if firstError == nil { firstError = error }; continue }
+            for e in r.value {
+                guard e.isCancelled != true, e.showAs != "free",
+                      let s = f.date(from: String(e.start.dateTime.prefix(19))),
+                      let en = f.date(from: String(e.end.dateTime.prefix(19))) else { continue }
+                let title = e.subject ?? "(제목 없음)"
+                // 같은 회의가 내 일정과 팀 일정에 둘 다 있으면 한 번만.
+                guard seen.insert("\(title)|\(Int(s.timeIntervalSince1970))").inserted else { continue }
+                out.append(Meeting(id: e.id, title: title, start: s, end: en,
+                                   location: e.location?.displayName ?? "", calendar: t.name))
+            }
         }
+        if !anyOK, let firstError {
+            graphSignedIn = graphClient.isSignedIn
+            throw firstError
+        }
+        return out
     }
 
     // MARK: 일정 게시 링크 (ics)

@@ -46,6 +46,7 @@ struct SettingsView: View {
                             .textSelection(.enabled)
                         if calendar.graphSignedIn {
                             Button("연결 끊기", role: .destructive) { calendar.signOutGraph() }
+                            calendarPicker
                         } else {
                             Button("마이크로소프트 로그인") { Task { await calendar.signInGraph() } }
                                 .disabled(settings.msClientID.isEmpty)
@@ -57,7 +58,7 @@ struct SettingsView: View {
                 } header: {
                     Text("아웃룩 일정")
                 } footer: {
-                    Text("일정 게시 링크: 아웃룩 웹 → 설정 → 일정 → 공유 일정 → 일정 게시에서 '모든 세부 정보'로 게시하고 ics 링크를 복사해줘. 회사가 막아뒀다면 마이크로소프트 로그인 방식을 써봐(회사 관리자 승인이 필요할 수 있어).")
+                    Text("일정 게시 링크: 아웃룩 웹 → 설정 → 일정 → 공유 일정 → 일정 게시에서 '모든 세부 정보'로 게시하고 ics 링크를 복사해줘. 회사가 막아뒀다면 마이크로소프트 로그인 방식을 써봐(회사 관리자 승인이 필요할 수 있어). 날 초대한 회의는 내 기본 일정에 다 들어와. 팀이 공유해 준 일정(QA 팀 일정 같은 거)은 아웃룩에서 한 번 추가해 두면 위 목록에 뜨니까 켜 주면 돼.")
                 }
 
                 Section("근무 시간") {
@@ -97,4 +98,24 @@ struct SettingsView: View {
             get: { Calendar.current.date(bySettingHour: b.wrappedValue / 60 % 24, minute: b.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
             set: { b.wrappedValue = WorkdayStore.minutes(of: $0) })
     }
+    /// 볼 일정 고르기: 내 일정 + 남이 공유해 준 팀 일정.
+    @ViewBuilder private var calendarPicker: some View {
+        if calendar.calendars.isEmpty {
+            Button(calendar.loadingCalendars ? "일정 목록 불러오는 중…" : "볼 일정 목록 불러오기") {
+                Task { await calendar.loadCalendars() }
+            }
+            .disabled(calendar.loadingCalendars)
+        } else {
+            ForEach(calendar.calendars) { c in
+                Toggle(isOn: Binding(get: { calendar.isSelected(c) }, set: { calendar.setSelected(c, $0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.isDefault ? "\(c.name) (내 기본 일정)" : c.name)
+                        if !c.owner.isEmpty { Text(c.owner).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            Button("일정 목록 다시 불러오기") { Task { await calendar.loadCalendars() } }
+        }
+    }
+
 }

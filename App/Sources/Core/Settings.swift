@@ -15,6 +15,8 @@ final class AppSettings {
     var msClientID: String { didSet { d.set(msClientID, forKey: "msClientID") } }
     var msTenant: String { didSet { d.set(msTenant, forKey: "msTenant") } }
     var icsURL: String { didSet { d.set(icsURL, forKey: "icsURL") } }
+    /// 마이크로소프트 로그인일 때 볼 일정(캘린더) 아이디들. 비어 있으면 내 기본 일정만.
+    var msCalendarIDs: [String] { didSet { d.set(msCalendarIDs, forKey: "msCalendarIDs") } }
     var meetingAlertMinutes: Int { didSet { d.set(meetingAlertMinutes, forKey: "meetingAlertMinutes") } }
 
     // 근무 시간(분 단위, 0시 기준)
@@ -34,6 +36,7 @@ final class AppSettings {
         msClientID = d.string(forKey: "msClientID") ?? ""
         msTenant = d.string(forKey: "msTenant") ?? "organizations"
         icsURL = d.string(forKey: "icsURL") ?? ""
+        msCalendarIDs = d.stringArray(forKey: "msCalendarIDs") ?? []
         meetingAlertMinutes = d.object(forKey: "meetingAlertMinutes") as? Int ?? 5
         workStart = d.object(forKey: "workStart") as? Int ?? 9 * 60
         workEnd = d.object(forKey: "workEnd") as? Int ?? 18 * 60

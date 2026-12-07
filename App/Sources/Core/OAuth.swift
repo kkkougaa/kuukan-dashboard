@@ -76,7 +76,12 @@ final class OAuthClient {
     private var session: ASWebAuthenticationSession?
     private var anchor: AuthAnchor?
 
-    init(config: OAuthConfig) { self.config = config }
+    init(config: OAuthConfig) {
+        // 붙여 넣을 때 딸려 온 띄어쓰기·줄바꿈이 있으면 로그인 페이지가 오류를 낸다.
+        var c = config
+        c.clientID = c.clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.config = c
+    }
 
     var tokens: OAuthTokens? {
         get {

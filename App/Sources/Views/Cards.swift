@@ -112,7 +112,8 @@ struct MeetingListSheet: View {
                     .frame(width: 120, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.title).font(.headline)
-                        if !m.location.isEmpty { Text(m.location).font(.subheadline).foregroundStyle(.secondary) }
+                        let sub = [m.calendar, m.location].filter { !$0.isEmpty }.joined(separator: " · ")
+                        if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
                     }
                 }
                 .opacity(m.start < now ? 0.5 : 1)
