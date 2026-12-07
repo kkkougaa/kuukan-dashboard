@@ -7,20 +7,19 @@ struct NowPlayingPanel: View {
     @Binding var showSettings: Bool
     @State private var showQueue = false
     @State private var scrub: Double?
+    @Environment(AppSettings.self) private var settings
+    @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             header
             if let track = spotify.track {
-                RemoteImage(url: track.artURL)
-                    .aspectRatio(1, contentMode: .fit)
-                    .frame(maxWidth: 450, maxHeight: 450)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: .black.opacity(0.5), radius: 30, y: 18)
-                    .frame(maxWidth: .infinity)
+                Spacer(minLength: 0)
+                art(track)
                 titleRow(track)
                 progress(track)
                 controls
+                Spacer(minLength: 0)
             } else {
                 emptyState
             }
@@ -30,6 +29,25 @@ struct NowPlayingPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassCard(cornerRadius: 32)
         .sheet(isPresented: $showQueue) { QueueSheet() }
+    }
+
+    /// 앨범아트. 두 손가락으로 오므리면 작아지고 벌리면 커진다(크기는 기억해 둔다).
+    private func art(_ track: SpotifyService.Track) -> some View {
+        let r = AppSettings.albumArtRange
+        let side = min(max(settings.albumArtSize * pinch, r.lowerBound), r.upperBound)
+        return RemoteImage(url: track.artURL)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: side, maxHeight: side)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.5), radius: 30, y: 18)
+            .frame(maxWidth: .infinity)
+            .gesture(MagnifyGesture()
+                .updating($pinch) { v, s, _ in s = v.magnification }
+                .onEnded { v in
+                    settings.albumArtSize = min(max(settings.albumArtSize * v.magnification, r.lowerBound), r.upperBound)
+                })
+            .accessibilityLabel("앨범아트")
+            .accessibilityHint("두 손가락으로 오므리거나 벌려서 크기를 바꿀 수 있어")
     }
 
     private var header: some View {

@@ -29,6 +29,9 @@ final class AppSettings {
 
     // 클리커
     var clickerSound: Bool { didSet { d.set(clickerSound, forKey: "clickerSound") } }
+    /// 앨범아트 크기(포인트). 앨범아트를 두 손가락으로 오므리거나 설정에서 바꾼다.
+    var albumArtSize: Double { didSet { d.set(albumArtSize, forKey: "albumArtSize") } }
+    static let albumArtRange: ClosedRange<Double> = 200...450
 
     init() {
         spotifyClientID = d.string(forKey: "spotifyClientID") ?? ""
@@ -37,6 +40,7 @@ final class AppSettings {
         msTenant = d.string(forKey: "msTenant") ?? "organizations"
         icsURL = d.string(forKey: "icsURL") ?? ""
         msCalendarIDs = d.stringArray(forKey: "msCalendarIDs") ?? []
+        albumArtSize = d.object(forKey: "albumArtSize") == nil ? 340 : d.double(forKey: "albumArtSize")
         meetingAlertMinutes = d.object(forKey: "meetingAlertMinutes") as? Int ?? 5
         workStart = d.object(forKey: "workStart") as? Int ?? 9 * 60
         workEnd = d.object(forKey: "workEnd") as? Int ?? 18 * 60

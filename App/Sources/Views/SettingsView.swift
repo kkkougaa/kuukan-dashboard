@@ -22,6 +22,10 @@ struct SettingsView: View {
                             .disabled(settings.spotifyClientID.isEmpty)
                     }
                     if let e = spotify.lastError { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                    VStack(alignment: .leading) {
+                        Text("앨범아트 크기 \(Int(settings.albumArtSize))")
+                        Slider(value: $settings.albumArtSize, in: AppSettings.albumArtRange, step: 10)
+                    }
                 } header: {
                     Text("스포티파이")
                 } footer: {
