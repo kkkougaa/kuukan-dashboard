@@ -14,6 +14,8 @@ final class SpotifyService {
         var album: String
         var artURL: URL?
         var durationMs: Int
+        /// 녹음 고유번호(ISRC). 가사를 정확히 찾는 데 쓴다. 안 오면 비어 있다.
+        var isrc: String? = nil
     }
 
     struct QueueItem: Identifiable, Equatable {
@@ -113,7 +115,8 @@ final class SpotifyService {
                               artists: item.artists?.map(\.name).joined(separator: ", ") ?? item.show?.name ?? "",
                               album: item.album?.name ?? item.show?.name ?? "",
                               artURL: (item.album?.images ?? item.images ?? []).first.flatMap { URL(string: $0.url) },
-                              durationMs: item.duration_ms ?? 0)
+                              durationMs: item.duration_ms ?? 0,
+                              isrc: item.external_ids?.isrc)
             } else {
                 track = nil
             }
@@ -232,7 +235,9 @@ private struct SItem: Decodable {
     let album: SAlbum?
     let images: [SImage]?   // 팟캐스트 회차
     let show: SShow?
+    let external_ids: SExternalIDs?
 }
+private struct SExternalIDs: Decodable { let isrc: String? }
 private struct SDevice: Decodable { let name: String? }
 private struct PlaybackState: Decodable {
     let is_playing: Bool?
