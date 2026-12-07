@@ -111,32 +111,39 @@ struct SettingsView: View {
             set: { b.wrappedValue = WorkdayStore.minutes(of: $0) })
     }
     @State private var importingFont = false
+    @State private var importRole: FontStore.Role = .regular
 
-    /// 대시보드 전체 글꼴.
+    /// 대시보드 전체 글꼴: 일반 글씨와 굵은 글씨를 따로.
     private var fontSection: some View {
-        @Bindable var fonts = FontStore.shared
+        let fonts = FontStore.shared
         return Section {
-            Picker("글꼴", selection: $fonts.choice) {
-                ForEach(FontStore.Choice.allCases) { c in
-                    if c != .custom || fonts.customFamily != nil {
-                        Text(c == .custom ? (fonts.customFamily ?? c.label) : c.label).tag(c)
+            ForEach(FontStore.Role.allCases) { role in
+                let slot = fonts.slot(role)
+                Picker(role.label, selection: Binding(get: { slot.choice }, set: { fonts.setChoice($0, for: role) })) {
+                    ForEach(FontStore.Choice.allCases) { c in
+                        if c != .custom || slot.customName != nil {
+                            Text(c == .custom ? (slot.displayName ?? c.label) : c.label).tag(c)
+                        }
                     }
                 }
+                Button { importRole = role; importingFont = true } label: {
+                    Label("\(role.label) 글꼴 파일 가져오기", systemImage: "textformat")
+                }
             }
-            Button { importingFont = true } label: {
-                Label("글꼴 파일 가져오기 (.ttf, .otf)", systemImage: "textformat")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("12:34 다음 회의").font(.app(size: 24, weight: .heavy))
+                Text("앞으로 3일 동안 잡힌 회의가 없어").font(.app(size: 16))
             }
-            Text("12:34 다음 회의 · 퇴근까지 3:21")
-                .font(.app(size: 22, weight: .bold))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let e = fonts.lastError { Text(e).font(.footnote).foregroundStyle(.red) }
         } header: {
             Text("글꼴")
         } footer: {
-            Text("대시보드 화면 전체 글씨가 바뀌어. 가진 글꼴 파일을 넣으면 그걸로 바꿀 수도 있어.")
+            Text("대시보드 화면 전체 글씨가 바뀌어. 일반 글씨와 굵은 글씨(제목, 시간 숫자)를 따로 고를 수 있어. 가진 글꼴 파일(.ttf, .otf)을 넣으면 그 칸에 바로 적용돼.")
         }
-        .fileImporter(isPresented: $importingFont, allowedContentTypes: [.font, UTType(filenameExtension: "ttf") ?? .data, UTType(filenameExtension: "otf") ?? .data]) { result in
-            if case .success(let url) = result { fonts.importFont(url) }
+        .fileImporter(isPresented: $importingFont,
+                      allowedContentTypes: [.font, UTType(filenameExtension: "ttf") ?? .data, UTType(filenameExtension: "otf") ?? .data]) { result in
+            if case .success(let url) = result { fonts.importFont(url, for: importRole) }
         }
     }
 
