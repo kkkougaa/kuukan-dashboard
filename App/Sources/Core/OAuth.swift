@@ -117,19 +117,40 @@ final class OAuthClient {
         for (k, v) in config.extraAuthorizeParams { items.append(URLQueryItem(name: k, value: v)) }
         comps.queryItems = items
 
-        let scheme = URL(string: config.redirectURI)?.scheme ?? "kuukan"
+        let redirect = URL(string: config.redirectURI)
         let anchor = AuthAnchor(window: Self.keyWindow())
         self.anchor = anchor
+
+        // 돌아올 주소가 http://127.0.0.1:포트/경로 면 앱 안 수신기로 받는다.
+        var server: LoopbackServer?
+        if redirect?.scheme == "http", redirect?.host == "127.0.0.1", let port = redirect?.port {
+            server = try LoopbackServer(port: UInt16(port), path: redirect?.path.isEmpty == false ? redirect!.path : "/")
+        }
+        defer { server?.stop() }
+
         let callback: URL = try await withCheckedThrowingContinuation { cont in
+            var done = false
+            func finish(_ r: Result<URL, Error>) {
+                guard !done else { return }
+                done = true
+                cont.resume(with: r)
+            }
+            // 루프백일 때는 브라우저가 앱 주소로 돌아오지 않으니, 아무도 쓰지 않는 이름을 넘겨 둔다.
+            let scheme = server == nil ? (redirect?.scheme ?? "kuukan") : "kuukan-unused"
             let s = ASWebAuthenticationSession(url: comps.url!, callbackURLScheme: scheme) { url, error in
-                if let url { cont.resume(returning: url) } else {
+                if let url { finish(.success(url)) } else {
                     let cancelled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
-                    cont.resume(throwing: cancelled ? OAuthError.cancelled : (error ?? OAuthError.cancelled))
+                    finish(.failure(cancelled ? OAuthError.cancelled : (error ?? OAuthError.cancelled)))
                 }
             }
             s.presentationContextProvider = anchor
             s.prefersEphemeralWebBrowserSession = false
             self.session = s
+            server?.start { url in
+                finish(.success(url))
+                // 완료 안내가 잠깐 보이게 한 뒤 로그인 창을 닫는다.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { s.cancel() }
+            }
             s.start()
         }
 

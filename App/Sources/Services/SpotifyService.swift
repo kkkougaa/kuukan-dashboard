@@ -40,7 +40,7 @@ final class SpotifyService {
     private let settings: AppSettings
     private var pollTask: Task<Void, Never>?
 
-    static let redirectURI = "kuukan://spotify-callback"
+    static let redirectURI = "http://127.0.0.1:8888/callback"
 
     init(settings: AppSettings) {
         self.settings = settings
