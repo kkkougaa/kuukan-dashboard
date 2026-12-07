@@ -76,9 +76,8 @@ struct MediaPanel: View {
                     empty
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
-                ClickerView()
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 6)
+                ClickerView(panel: geo.size)
+                    .frame(width: geo.size.width, height: geo.size.height)
             }
             .onAppear { media.panelSize = geo.size }
             .onChange(of: geo.size) { _, s in media.panelSize = s }

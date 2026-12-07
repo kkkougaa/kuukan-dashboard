@@ -32,9 +32,10 @@ struct ClickerHost: UIViewRepresentable {
         v.model = clicker
         v.onLongPress = onLongPress
         let mute = !settings.clickerSound
-        if v.revision != clicker.revision || v.mute != mute {
+        if v.revision != clicker.revision || v.mute != mute || v.size != size {
             v.revision = clicker.revision
             v.mute = mute
+            v.size = size
             v.pushData()
         }
         if let s = clicker.speech, s.id != v.spokenID {

@@ -28,6 +28,13 @@ final class ClickerModel {
     /// 캐릭터에게 시킬 말. id 가 바뀔 때마다 한 번 말한다.
     private(set) var speech: Speech?
 
+    /// 캐릭터 자리: 사진 칸 안에서 캐릭터 칸 가운데의 위치(0~1). 없으면 오른쪽 아래.
+    private(set) var placeX: Double?
+    private(set) var placeY: Double?
+    /// 캐릭터 크기(포인트).
+    private(set) var charSize: Double = 150
+    static let sizeRange: ClosedRange<Double> = 90...260
+
     private let settings: AppSettings
     private let d = UserDefaults.standard
     private var speechCount = 0
@@ -48,6 +55,31 @@ final class ClickerModel {
         let sel = d.string(forKey: "clickerSelected") ?? ""
         selectedID = entries.contains { $0.id == sel } ? sel : ""
         selectedIndex = max(0, d.integer(forKey: "clickerIndex"))
+        if d.object(forKey: "clickerPlaceX") != nil {
+            placeX = d.double(forKey: "clickerPlaceX")
+            placeY = d.double(forKey: "clickerPlaceY")
+        }
+        if d.object(forKey: "clickerSize") != nil {
+            charSize = min(max(d.double(forKey: "clickerSize"), Self.sizeRange.lowerBound), Self.sizeRange.upperBound)
+        }
+    }
+
+    // MARK: 자리·크기
+
+    func setPlace(x: Double, y: Double) {
+        placeX = min(max(x, 0), 1); placeY = min(max(y, 0), 1)
+        d.set(placeX, forKey: "clickerPlaceX"); d.set(placeY, forKey: "clickerPlaceY")
+    }
+
+    func setSize(_ v: Double) {
+        charSize = min(max(v, Self.sizeRange.lowerBound), Self.sizeRange.upperBound)
+        d.set(charSize, forKey: "clickerSize")
+    }
+
+    func resetPlace() {
+        placeX = nil; placeY = nil; charSize = 150
+        d.removeObject(forKey: "clickerPlaceX"); d.removeObject(forKey: "clickerPlaceY")
+        d.removeObject(forKey: "clickerSize")
     }
 
     // MARK: 파일
