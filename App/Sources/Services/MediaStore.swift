@@ -103,6 +103,8 @@ final class MediaStore {
             case .video:
                 try data.write(to: url)
                 aspect = await Self.videoAspect(url) ?? 16 / 9
+            case .youtube:
+                return   // 사진 보관함에서는 유튜브가 오지 않는다
             }
             if let old = fileURL { try? FileManager.default.removeItem(at: old) }
             youtubeID = nil
