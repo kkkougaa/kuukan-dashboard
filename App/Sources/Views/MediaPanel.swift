@@ -90,10 +90,10 @@ struct MediaPanel: View {
     private var empty: some View {
         VStack(spacing: 14) {
             Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 44, weight: .light))
+                .font(.app(size: 44, weight: .light))
                 .foregroundStyle(Palette.dim)
             Text("좋아하는 사진·움짤·영상을 띄워봐")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.app(size: 17, weight: .semibold))
             HStack(spacing: 12) {
                 PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos])) {
                     Label(media.loading ? "가져오는 중…" : "사진에서 고르기", systemImage: "plus")

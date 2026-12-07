@@ -2,13 +2,15 @@ import Foundation
 import Observation
 import UserNotifications
 
-struct Meeting: Identifiable, Equatable {
+struct Meeting: Identifiable, Equatable, Codable {
     var id: String
     var title: String
     var start: Date
     var end: Date
     var location: String
     var calendar: String = ""
+    /// 형이 이 기기에만 직접 추가한 일정(아웃룩에는 안 올라간다).
+    var local: Bool = false
 }
 
 /// 마이크로소프트 계정에서 볼 수 있는 일정(캘린더) 하나. 남이 공유해 준 팀 일정도 여기 들어온다.
@@ -24,7 +26,16 @@ struct OutlookCalendar: Identifiable, Equatable {
 @MainActor
 @Observable
 final class CalendarService {
-    private(set) var upcoming: [Meeting] = []
+    /// 아웃룩(또는 일정 게시 링크)에서 받은 일정.
+    private(set) var remote: [Meeting] = []
+    /// 이 기기에만 저장한 일정.
+    private(set) var locals: [Meeting] = []
+
+    /// 받은 일정 + 직접 추가한 일정, 시작 순.
+    var upcoming: [Meeting] {
+        let now = Date()
+        return (remote + locals.filter { $0.end > now }).sorted { $0.start < $1.start }
+    }
     private(set) var lastError: String?
     private(set) var graphSignedIn = false
     /// 로그인한 계정이 볼 수 있는 일정 목록(내 일정 + 공유받은 일정).
@@ -39,6 +50,32 @@ final class CalendarService {
     init(settings: AppSettings) {
         self.settings = settings
         graphSignedIn = graphClient.isSignedIn
+        if let data = UserDefaults.standard.data(forKey: "localMeetings"),
+           let list = try? JSONDecoder().decode([Meeting].self, from: data) {
+            // 하루 넘게 지난 건 버린다.
+            locals = list.filter { $0.end > Date().addingTimeInterval(-24 * 3600) }
+        }
+    }
+
+    // MARK: 직접 추가한 일정 (이 기기에만)
+
+    func addLocal(title: String, start: Date, end: Date, location: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        locals.append(Meeting(id: "local-" + UUID().uuidString, title: t.isEmpty ? "(제목 없음)" : t,
+                              start: start, end: max(end, start.addingTimeInterval(60)),
+                              location: location.trimmingCharacters(in: .whitespacesAndNewlines),
+                              calendar: "직접 추가", local: true))
+        saveLocals()
+    }
+
+    func removeLocal(_ id: String) {
+        locals.removeAll { $0.id == id }
+        saveLocals()
+    }
+
+    private func saveLocals() {
+        if let data = try? JSONEncoder().encode(locals) { UserDefaults.standard.set(data, forKey: "localMeetings") }
+        Task { await scheduleNotifications() }
     }
 
     /// 지금 진행 중이 아닌, 다음에 시작하는 회의.
@@ -74,7 +111,7 @@ final class CalendarService {
     func signOutGraph() {
         graphClient.signOut()
         graphSignedIn = false
-        upcoming = []
+        remote = []
         calendars = []
     }
 
@@ -179,7 +216,7 @@ final class CalendarService {
                       url.scheme != nil else { return }
                 list = try await fetchICS(url: url, from: now.addingTimeInterval(-3600), to: until)
             }
-            upcoming = list.filter { $0.end > now }.sorted { $0.start < $1.start }
+            remote = list.filter { $0.end > now }
             lastError = nil
             await scheduleNotifications()
         } catch {
@@ -265,12 +302,13 @@ final class CalendarService {
 
     private func scheduleNotifications() async {
         let center = UNUserNotificationCenter.current()
-        let ids = upcoming.prefix(20).map { "meeting-\($0.id)-\(Int($0.start.timeIntervalSince1970))" }
+        let soon = upcoming
+        let ids = soon.prefix(20).map { "meeting-\($0.id)-\(Int($0.start.timeIntervalSince1970))" }
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("meeting-") }
         center.removePendingNotificationRequests(withIdentifiers: pending.filter { !ids.contains($0) })
 
         let lead = TimeInterval(settings.meetingAlertMinutes * 60)
-        for (m, id) in zip(upcoming.prefix(20), ids) where !pending.contains(id) {
+        for (m, id) in zip(soon.prefix(20), ids) where !pending.contains(id) {
             let fire = m.start.addingTimeInterval(-lead)
             guard fire > Date() else { continue }
             let content = UNMutableNotificationContent()

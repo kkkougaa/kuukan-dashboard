@@ -43,6 +43,7 @@ struct DashboardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .font(.app(size: 17))
         .background { background }
         .overlay(alignment: .bottomLeading) { settingsButton }
         .ignoresSafeArea()
@@ -79,7 +80,7 @@ struct DashboardView: View {
     private var settingsButton: some View {
         Button { showSettings = true } label: {
             Image(systemName: "gearshape.fill")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.app(size: 16, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.6))
                 .frame(width: 44, height: 44)
         }

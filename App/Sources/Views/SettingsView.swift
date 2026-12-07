@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
@@ -91,8 +92,10 @@ struct SettingsView: View {
                 } header: {
                     Text("클리커")
                 } footer: {
-                    Text("캐릭터 그림과 대사는 캐릭터를 꾹 눌러서 캐릭터 폴더(character.json 이 든 폴더)를 가져오면 바뀌어.")
+                    Text("캐릭터는 캐릭터를 꾹 눌러서 .cvclk 파일을 고르면 바뀌어. 자리와 크기도 꾹 눌러서 옮길 수 있어.")
                 }
+
+                fontSection
             }
             .navigationTitle("설정")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
@@ -107,6 +110,36 @@ struct SettingsView: View {
             get: { Calendar.current.date(bySettingHour: b.wrappedValue / 60 % 24, minute: b.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
             set: { b.wrappedValue = WorkdayStore.minutes(of: $0) })
     }
+    @State private var importingFont = false
+
+    /// 대시보드 전체 글꼴.
+    private var fontSection: some View {
+        @Bindable var fonts = FontStore.shared
+        return Section {
+            Picker("글꼴", selection: $fonts.choice) {
+                ForEach(FontStore.Choice.allCases) { c in
+                    if c != .custom || fonts.customFamily != nil {
+                        Text(c == .custom ? (fonts.customFamily ?? c.label) : c.label).tag(c)
+                    }
+                }
+            }
+            Button { importingFont = true } label: {
+                Label("글꼴 파일 가져오기 (.ttf, .otf)", systemImage: "textformat")
+            }
+            Text("12:34 다음 회의 · 퇴근까지 3:21")
+                .font(.app(size: 22, weight: .bold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let e = fonts.lastError { Text(e).font(.footnote).foregroundStyle(.red) }
+        } header: {
+            Text("글꼴")
+        } footer: {
+            Text("대시보드 화면 전체 글씨가 바뀌어. 가진 글꼴 파일을 넣으면 그걸로 바꿀 수도 있어.")
+        }
+        .fileImporter(isPresented: $importingFont, allowedContentTypes: [.font, UTType(filenameExtension: "ttf") ?? .data, UTType(filenameExtension: "otf") ?? .data]) { result in
+            if case .success(let url) = result { fonts.importFont(url) }
+        }
+    }
+
     /// 볼 일정 고르기: 내 일정 + 남이 공유해 준 팀 일정.
     @ViewBuilder private var calendarPicker: some View {
         if calendar.calendars.isEmpty {

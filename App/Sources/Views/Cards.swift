@@ -9,11 +9,11 @@ struct ClockWeatherCard: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(now, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-                    .font(.system(size: 68, weight: .semibold).monospacedDigit())
+                    .font(.app(size: 68, weight: .semibold).monospacedDigit())
                     .environment(\.locale, Locale(identifier: "en_GB"))  // 24시간제
                     .contentTransition(.numericText())
                 Text(now, format: .dateTime.month().day().weekday(.wide))
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.app(size: 15, weight: .medium))
                     .foregroundStyle(Palette.dim)
                     .environment(\.locale, Locale(identifier: "ko_KR"))
             }
@@ -23,12 +23,12 @@ struct ClockWeatherCard: View {
                 HStack(spacing: 12) {
                     Image(systemName: info.1)
                         .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 42))
+                        .font(.app(size: 42))
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("\(Int(w.temp.rounded()))°")
-                            .font(.system(size: 38, weight: .semibold))
+                            .font(.app(size: 38, weight: .semibold))
                         Text("\(info.0) · 최고 \(Int(w.high.rounded()))° 최저 \(Int(w.low.rounded()))°")
-                            .font(.system(size: 13))
+                            .font(.app(size: 13))
                             .foregroundStyle(Palette.dim)
                     }
                 }
@@ -40,50 +40,82 @@ struct ClockWeatherCard: View {
     }
 }
 
-/// 다음 회의 카드. 누르면 오늘 남은 회의 목록.
+/// 다음 회의 카드. 누르면 다가오는 회의 목록, 꾹 누르면 이 기기에만 저장하는 일정 추가.
 struct MeetingCard: View {
     let now: Date
     @Environment(CalendarService.self) private var calendar
     @State private var showList = false
+    @State private var showAdd = false
 
     var body: some View {
         let next = calendar.nextMeeting(after: now)
-        Button { showList = true } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                if let m = next {
-                    Text("다음 회의 · \(Self.until(m.start, from: now))")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Palette.meeting)
-                    Text(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.start)))
-                        .font(.system(size: 42, weight: .heavy).monospacedDigit())
-                    Text(m.title)
-                        .font(.system(size: 16, weight: .bold))
-                        .lineLimit(2)
-                    if !m.location.isEmpty {
-                        Text(m.location)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Palette.dim)
-                            .lineLimit(1)
-                    }
-                } else {
+        VStack(alignment: .leading, spacing: 6) {
+            if let m = next {
+                let days = Self.daysAhead(m.start, from: now)
+                HStack(spacing: 8) {
                     Text("다음 회의")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.app(size: 13, weight: .bold))
                         .foregroundStyle(Palette.meeting)
-                    Text("없음")
-                        .font(.system(size: 42, weight: .heavy))
-                    Text(calendar.lastError ?? "앞으로 3일 동안 잡힌 회의가 없어")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.dim)
-                        .lineLimit(3)
+                    if days > 0 {
+                        // 오늘이 아니면 며칠 뒤인지 눈에 띄게.
+                        Text("\(days)일 뒤")
+                            .font(.app(size: 14, weight: .heavy))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(Palette.meeting, in: Capsule())
+                        Text(m.start, format: .dateTime.month().day().weekday(.abbreviated))
+                            .font(.app(size: 13, weight: .bold))
+                            .foregroundStyle(Palette.meeting)
+                    } else {
+                        Text("· " + Self.until(m.start, from: now))
+                            .font(.app(size: 13, weight: .bold))
+                            .foregroundStyle(Palette.meeting)
+                    }
                 }
+                Text(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.start)))
+                    .font(.app(size: 42, weight: .heavy).monospacedDigit())
+                    .foregroundStyle(days > 0 ? .white.opacity(0.75) : .white)
+                Text(m.title)
+                    .font(.app(size: 16, weight: .bold))
+                    .lineLimit(2)
+                let sub = [m.local ? "직접 추가" : "", m.location].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.app(size: 13))
+                        .foregroundStyle(Palette.dim)
+                        .lineLimit(1)
+                }
+            } else {
+                Text("다음 회의")
+                    .font(.app(size: 13, weight: .bold))
+                    .foregroundStyle(Palette.meeting)
+                Text("없음")
+                    .font(.app(size: 42, weight: .heavy))
+                Text(calendar.lastError ?? "앞으로 3일 동안 잡힌 회의가 없어 · 꾹 눌러서 추가")
+                    .font(.app(size: 13))
+                    .foregroundStyle(Palette.dim)
+                    .lineLimit(3)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(20)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .glassCard(cornerRadius: 32, tint: Palette.meeting.opacity(0.35), interactive: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(20)
+        .contentShape(Rectangle())
+        .onTapGesture { showList = true }
+        .onLongPressGesture(minimumDuration: 0.6) { showAdd = true }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("누르면 회의 목록, 길게 누르면 일정 추가")
+        .accessibilityAction(named: "일정 추가") { showAdd = true }
+        // 어두운 유리: 글씨만 회의 색으로.
+        .glassCard(cornerRadius: 32, tint: Color.black.opacity(0.45), interactive: true)
         .sheet(isPresented: $showList) { MeetingListSheet(now: now) }
+        .sheet(isPresented: $showAdd) { AddMeetingSheet() }
+    }
+
+    /// 오늘이면 0, 내일이면 1 … (날짜 기준)
+    static func daysAhead(_ date: Date, from now: Date) -> Int {
+        let cal = Calendar.current
+        return cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 0
     }
 
     static func until(_ date: Date, from now: Date) -> String {
@@ -94,39 +126,107 @@ struct MeetingCard: View {
     }
 }
 
+/// 이 기기에만 저장하는 일정 추가. 아웃룩에는 올라가지 않는다.
+struct AddMeetingSheet: View {
+    @Environment(CalendarService.self) private var calendar
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var location = ""
+    @State private var start = AddMeetingSheet.nextSlot()
+    @State private var end = AddMeetingSheet.nextSlot().addingTimeInterval(30 * 60)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("제목", text: $title)
+                    TextField("장소 (없어도 돼)", text: $location)
+                }
+                Section {
+                    DatePicker("시작", selection: $start)
+                        .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
+                    DatePicker("끝", selection: $end, in: start...)
+                } footer: {
+                    Text("이 아이패드에만 저장돼. 아웃룩에는 안 올라가. 회의 알림은 똑같이 울려.")
+                }
+            }
+            .navigationTitle("일정 추가")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("추가") {
+                        calendar.addLocal(title: title, start: start, end: end, location: location)
+                        dismiss()
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    /// 다음 30분 단위 시각.
+    static func nextSlot() -> Date {
+        let now = Date()
+        let m = Calendar.current.component(.minute, from: now)
+        let add = m < 30 ? 30 - m : 60 - m
+        let d = now.addingTimeInterval(Double(add) * 60)
+        return Calendar.current.date(bySetting: .second, value: 0, of: d) ?? d
+    }
+}
+
 struct MeetingListSheet: View {
     let now: Date
     @Environment(CalendarService.self) private var calendar
     @Environment(\.dismiss) private var dismiss
+    @State private var showAdd = false
 
     var body: some View {
         NavigationStack {
-            List(calendar.upcoming) { m in
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading) {
-                        Text(m.start, format: .dateTime.month().day().weekday())
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text("\(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.start)))–\(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.end)))")
-                            .font(.body.monospacedDigit().weight(.semibold))
+            List {
+                ForEach(calendar.upcoming) { m in
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(alignment: .leading) {
+                            Text(m.start, format: .dateTime.month().day().weekday())
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("\(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.start)))–\(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.end)))")
+                                .font(.body.monospacedDigit().weight(.semibold))
+                        }
+                        .frame(width: 120, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.title).font(.headline)
+                            let sub = [m.calendar, m.location].filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                        Spacer(minLength: 0)
+                        let days = MeetingCard.daysAhead(m.start, from: now)
+                        if days > 0 {
+                            Text("\(days)일 뒤")
+                                .font(.caption.weight(.heavy))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                .background(Palette.meeting, in: Capsule())
+                        }
                     }
-                    .frame(width: 120, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(m.title).font(.headline)
-                        let sub = [m.calendar, m.location].filter { !$0.isEmpty }.joined(separator: " · ")
-                        if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
+                    .opacity(m.start < now ? 0.5 : 1)
+                    .swipeActions {
+                        if m.local {
+                            Button("지우기", role: .destructive) { calendar.removeLocal(m.id) }
+                        }
                     }
                 }
-                .opacity(m.start < now ? 0.5 : 1)
             }
             .overlay { if calendar.upcoming.isEmpty { ContentUnavailableView("회의가 없어", systemImage: "calendar") } }
             .navigationTitle("다가오는 회의")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Button { Task { await calendar.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel("새로 고침")
+                    Button { showAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("일정 추가")
                 }
             }
+            .sheet(isPresented: $showAdd) { AddMeetingSheet() }
         }
     }
 }
@@ -151,15 +251,15 @@ struct WorkdayCard: View {
                     Spacer()
                     Image(systemName: "pencil")
                 }
-                .font(.system(size: 13, weight: .bold))
+                .font(.app(size: 13, weight: .bold))
                 .foregroundStyle(Palette.dim)
                 if left == 0 {
-                    Text("퇴근!").font(.system(size: 42, weight: .heavy))
+                    Text("퇴근!").font(.app(size: 42, weight: .heavy))
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(left / 60):\(String(format: "%02d", left % 60))")
-                            .font(.system(size: 42, weight: .heavy).monospacedDigit())
-                        Text("남음").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.dim)
+                            .font(.app(size: 42, weight: .heavy).monospacedDigit())
+                        Text("남음").font(.app(size: 17, weight: .semibold)).foregroundStyle(Palette.dim)
                     }
                 }
                 Spacer(minLength: 4)
@@ -175,7 +275,7 @@ struct WorkdayCard: View {
                     Spacer()
                     Text("\(WorkdayStore.hhmm(workday.end)) 퇴근")
                 }
-                .font(.system(size: 12))
+                .font(.app(size: 12))
                 .foregroundStyle(Palette.dim)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -249,22 +349,22 @@ struct MeetingBanner: View {
     var body: some View {
         HStack(spacing: 16) {
             Image(systemName: "calendar")
-                .font(.system(size: 22, weight: .semibold))
+                .font(.app(size: 22, weight: .semibold))
                 .foregroundStyle(.black)
                 .frame(width: 48, height: 48)
                 .background(Palette.meeting, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(MeetingCard.until(meeting.start, from: now)) 회의 시작 · \(WorkdayStore.hhmm(WorkdayStore.minutes(of: meeting.start)))")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.app(size: 13, weight: .bold))
                     .foregroundStyle(Palette.meeting)
-                Text(meeting.title).font(.system(size: 17, weight: .bold)).lineLimit(1)
+                Text(meeting.title).font(.app(size: 17, weight: .bold)).lineLimit(1)
                 if !meeting.location.isEmpty {
-                    Text(meeting.location).font(.system(size: 13)).foregroundStyle(Palette.dim).lineLimit(1)
+                    Text(meeting.location).font(.app(size: 13)).foregroundStyle(Palette.dim).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
             Button("확인", action: onDismiss)
-                .font(.system(size: 16, weight: .bold))
+                .font(.app(size: 16, weight: .bold))
                 .glassButton(prominent: true, tint: .white)
                 .foregroundStyle(.black)
         }

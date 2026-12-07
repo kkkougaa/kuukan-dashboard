@@ -53,12 +53,12 @@ struct NowPlayingPanel: View {
     private var header: some View {
         HStack {
             Text(spotify.isPlaying ? "재생 중" : "일시정지됨")
-                .font(.system(size: 13, weight: .bold))
+                .font(.app(size: 13, weight: .bold))
                 .foregroundStyle(Palette.dim)
             Spacer()
             if let device = spotify.deviceName {
                 Label(device, systemImage: "hifispeaker.fill")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.app(size: 13, weight: .bold))
                     .foregroundStyle(Palette.spotifyGreen)
                     .lineLimit(1)
             }
@@ -69,10 +69,10 @@ struct NowPlayingPanel: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(track.title)
-                    .font(.system(size: 28, weight: .heavy))
+                    .font(.app(size: 28, weight: .heavy))
                     .lineLimit(1)
                 Text(track.artists)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.app(size: 17, weight: .semibold))
                     .foregroundStyle(Palette.dim)
                     .lineLimit(1)
             }
@@ -81,7 +81,7 @@ struct NowPlayingPanel: View {
                 Task { await spotify.toggleLike() }
             } label: {
                 Image(systemName: spotify.isLiked ? "checkmark.circle.fill" : "plus.circle")
-                    .font(.system(size: 28))
+                    .font(.app(size: 28))
                     .foregroundStyle(spotify.isLiked ? Palette.spotifyGreen : .white.opacity(0.8))
                     .frame(width: 48, height: 48)
             }
@@ -119,7 +119,7 @@ struct NowPlayingPanel: View {
                 Spacer()
                 Text("-" + Self.time(duration - current))
             }
-            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+            .font(.app(size: 12, weight: .semibold).monospacedDigit())
             .foregroundStyle(Palette.dim)
         }
         .animation(.linear(duration: 0.2), value: fraction)
@@ -138,7 +138,7 @@ struct NowPlayingPanel: View {
                 Task { await spotify.togglePlay() }
             } label: {
                 Image(systemName: spotify.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.app(size: 28, weight: .bold))
                     .foregroundStyle(.black)
                     .frame(width: 52, height: 52)
             }
@@ -159,7 +159,7 @@ struct NowPlayingPanel: View {
                             dot: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: name).font(.system(size: size, weight: .semibold))
+                Image(systemName: name).font(.app(size: size, weight: .semibold))
                 Circle().fill(dot ? tint : .clear).frame(width: 4, height: 4)
             }
             .foregroundStyle(tint)
@@ -174,16 +174,16 @@ struct NowPlayingPanel: View {
         VStack(spacing: 16) {
             Spacer()
             Image(systemName: "music.note")
-                .font(.system(size: 64, weight: .light))
+                .font(.app(size: 64, weight: .light))
                 .foregroundStyle(Palette.dim)
             if spotify.signedIn {
                 Text("지금 재생 중인 곡이 없어")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.app(size: 20, weight: .bold))
                 Text("컴퓨터나 휴대폰에서 스포티파이를 틀어줘!")
                     .foregroundStyle(Palette.dim)
             } else {
                 Text("스포티파이를 연결해줘")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.app(size: 20, weight: .bold))
                 Button("설정 열기") { showSettings = true }
                     .glassButton(prominent: true, tint: Palette.spotifyGreen)
             }
