@@ -11,6 +11,7 @@ struct KuukanApp: App {
     @State private var weather: WeatherService
     @State private var media: MediaStore
     @State private var clicker: ClickerModel
+    @State private var lyrics = LyricsService()
 
     init() {
         let s = AppSettings()
@@ -33,6 +34,7 @@ struct KuukanApp: App {
                 .environment(weather)
                 .environment(media)
                 .environment(clicker)
+                .environment(lyrics)
                 .preferredColorScheme(.dark)
                 .statusBarHidden()
                 .persistentSystemOverlays(.hidden)

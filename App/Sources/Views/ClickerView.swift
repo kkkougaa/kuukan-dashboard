@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// 클리커 캐릭터. 톡 누르면 딸깍, 꾹 누르면 메뉴(자리 옮기기 / 캐릭터 파일)가 뜬다.
 /// 자리 옮기기 중에는 끌어서 옮기고, 두 손가락으로 벌려서 크기를 바꾼다.
 struct ClickerView: View {
-    /// 캐릭터가 놓일 칸(사진 칸)의 크기.
+    /// 캐릭터가 돌아다닐 수 있는 곳(화면 전체)의 크기.
     let panel: CGSize
     @Environment(ClickerModel.self) private var clicker
     @State private var showPicker = false
@@ -76,11 +76,12 @@ struct ClickerView: View {
         if let x = clicker.placeX, let y = clicker.placeY {
             return CGPoint(x: x * panel.width, y: y * panel.height)
         }
-        return CGPoint(x: panel.width - 18 - g.width / 2,
-                       y: panel.height - 6 - g.height / 2)
+        // 처음엔 예전처럼 사진 칸 오른쪽 아래 구석.
+        return CGPoint(x: panel.width - 42 - g.width / 2,
+                       y: panel.height - 30 - g.height / 2)
     }
 
-    /// 캐릭터 몸이 칸 밖으로 안 나가게. 캐릭터 둘레의 빈 여백은 칸 밖으로 나가도 된다.
+    /// 캐릭터 몸이 화면 밖으로 안 나가게. 캐릭터 둘레의 빈 여백은 칸 밖으로 나가도 된다.
     private func clamp(_ p: CGPoint, _ g: (side: CGFloat, zone: CGFloat, bottom: CGFloat, width: CGFloat, height: CGFloat)) -> CGPoint {
         let minX = g.width / 2 - g.side, maxX = panel.width - g.width / 2 + g.side
         let minY = g.height / 2 - g.zone + 40, maxY = panel.height - g.height / 2 + g.bottom

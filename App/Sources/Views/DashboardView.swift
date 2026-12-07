@@ -46,6 +46,13 @@ struct DashboardView: View {
         .font(.app(size: 17))
         .background { background }
         .overlay(alignment: .bottomLeading) { settingsButton }
+        .overlay {
+            // 클리커는 화면 어디에나 둘 수 있다(꾹 눌러서 자리 옮기기).
+            GeometryReader { geo in
+                ClickerView(panel: geo.size)
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
         .ignoresSafeArea()
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onReceive(timer) { t in tick(t) }

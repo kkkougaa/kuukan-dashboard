@@ -10,25 +10,65 @@ struct NowPlayingPanel: View {
     @Environment(AppSettings.self) private var settings
     @GestureState private var pinch: CGFloat = 1
 
+    @Environment(LyricsService.self) private var lyrics
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header
+        ZStack(alignment: .top) {
             if let track = spotify.track {
-                Spacer(minLength: 0)
-                art(track)
-                titleRow(track)
-                progress(track)
-                controls
-                Spacer(minLength: 0)
+                // 앨범아트·곡 정보·버튼·가사를 한 덩어리로 칸 위아래 가운데에 둔다.
+                VStack(alignment: .leading, spacing: 18) {
+                    art(track)
+                    titleRow(track)
+                    progress(track)
+                    controls
+                    if settings.showLyrics && !lyrics.lines.isEmpty {
+                        lyricsView(track)
+                    }
+                }
+                .padding(.top, 28)   // 위쪽 '재생 중' 글자와 안 겹치게
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
                 emptyState
+                    .padding(.top, 28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
+            header
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassCard(cornerRadius: 32)
         .sheet(isPresented: $showQueue) { QueueSheet() }
+        .task(id: spotify.track?.id) { await lyrics.load(spotify.track) }
+    }
+
+    /// 재생 버튼 아래 가사 한 줄(+ 다음 줄 흐리게). 곡 시간에 맞춰 바뀐다.
+    private func lyricsView(_ track: SpotifyService.Track) -> some View {
+        // 화면 갱신 간격만큼 살짝 앞당겨서 노래보다 늦지 않게.
+        let pos = lyrics.current(at: spotify.progress(at: now) + 300)
+        let cur = pos.now?.text ?? ""
+        return VStack(spacing: 6) {
+            Text(cur.isEmpty ? "♪" : cur)
+                .font(.app(size: 22, weight: .bold))
+                .foregroundStyle(.white)
+                .id("now-\(pos.now?.time ?? -1)")
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                        removal: .move(edge: .top).combined(with: .opacity)))
+            Text(pos.next?.text ?? " ")
+                .font(.app(size: 16, weight: .medium))
+                .foregroundStyle(Palette.dim)
+                .id("next-\(pos.next?.time ?? -1)")
+                .transition(.opacity)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .frame(height: 64)
+        .clipped()
+        .animation(.easeInOut(duration: 0.35), value: pos.now?.time)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("가사: \(cur)")
     }
 
     /// 앨범아트. 두 손가락으로 오므리면 작아지고 벌리면 커진다(크기는 기억해 둔다).

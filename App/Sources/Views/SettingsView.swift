@@ -23,6 +23,7 @@ struct SettingsView: View {
                             .disabled(settings.spotifyClientID.isEmpty)
                     }
                     if let e = spotify.lastError { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                    Toggle("재생 버튼 아래 가사 보기", isOn: $settings.showLyrics)
                     VStack(alignment: .leading) {
                         Text("앨범아트 크기 \(Int(settings.albumArtSize))")
                         Slider(value: $settings.albumArtSize, in: AppSettings.albumArtRange, step: 10)

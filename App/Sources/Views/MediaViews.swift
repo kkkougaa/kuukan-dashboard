@@ -135,11 +135,39 @@ struct YouTubeLoopView: UIViewRepresentable {
         guard context.coordinator.loaded != videoID else { return }
         context.coordinator.loaded = videoID
         let id = videoID.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-        let params = "autoplay=1&mute=1&loop=1&playlist=\(id)&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0"
+        // 유튜브 재생기 API로 띄워서, 끝나기 직전에 처음으로 되감는다.
+        // 그러면 끝 화면(추천 영상·재생 버튼)이 안 나오고, 처음 불러올 때 뜨는 제목·재생 버튼은 검은 막으로 가린다.
         let html = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}</style>
-        </head><body><iframe src="https://www.youtube.com/embed/\(id)?\(params)" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>
+        <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+        #p,iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+        #c{position:absolute;inset:0;background:#000;transition:opacity .5s;pointer-events:none;z-index:2}</style>
+        </head><body><div id="p"></div><div id="c"></div>
+        <script>
+        var player, cover = document.getElementById('c'), hidden = false;
+        function hideCover(){ if(!hidden){ hidden = true; setTimeout(function(){ cover.style.opacity = 0; }, 700); } }
+        function onYouTubeIframeAPIReady(){
+          player = new YT.Player('p', {
+            videoId: '\(id)',
+            playerVars: {autoplay:1, mute:1, controls:0, playsinline:1, rel:0, iv_load_policy:3,
+                         disablekb:1, fs:0, modestbranding:1, loop:1, playlist:'\(id)', origin:'https://kuukan.local'},
+            events: {
+              onReady: function(e){ e.target.mute(); e.target.playVideo(); },
+              onStateChange: function(e){
+                if (e.data === 1) hideCover();
+                if (e.data === 0 || e.data === 2) { player.seekTo(0, true); player.playVideo(); }
+              }
+            }
+          });
+          setInterval(function(){
+            if (!player || !player.getDuration) return;
+            var d = player.getDuration(), t = player.getCurrentTime();
+            if (d > 1 && t > d - 0.4) player.seekTo(0, true);
+          }, 100);
+        }
+        </script>
+        <script src="https://www.youtube.com/iframe_api"></script>
+        </body></html>
         """
         // 유튜브는 재생기를 띄운 곳의 주소(리퍼러)가 있어야 재생한다.
         web.loadHTMLString(html, baseURL: URL(string: "https://kuukan.local/"))

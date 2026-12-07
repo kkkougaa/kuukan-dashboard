@@ -59,7 +59,7 @@ struct MediaCanvas: View {
     }
 }
 
-/// 오른쪽 아래 큰 칸: 형이 고른 것 + 클리커. 빈 곳을 꾹 누르면 바꾸기·자르기 창이 열린다.
+/// 오른쪽 아래 큰 칸: 형이 고른 사진·움짤·영상. 빈 곳을 꾹 누르면 바꾸기·자르기 창이 열린다.
 struct MediaPanel: View {
     @Environment(MediaStore.self) private var media
     @State private var showEditor = false
@@ -76,8 +76,6 @@ struct MediaPanel: View {
                     empty
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
-                ClickerView(panel: geo.size)
-                    .frame(width: geo.size.width, height: geo.size.height)
             }
             .onAppear { media.panelSize = geo.size }
             .onChange(of: geo.size) { _, s in media.panelSize = s }
