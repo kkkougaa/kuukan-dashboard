@@ -6,7 +6,7 @@ options:
     iOS: "17.0"
 settings:
   base:
-    MARKETING_VERSION: "0.1.1"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "2"
@@ -17,6 +17,10 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+      # neofreekemo 클리커 화면을 폴더 구조 그대로 넣는다(pet.html 이 상대 경로로 읽는다).
+      - path: App/ClickerWeb
+        type: folder
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:

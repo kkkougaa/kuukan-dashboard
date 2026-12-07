@@ -10,12 +10,13 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class MediaStore {
-    enum Kind: String { case image, gif, video }
+    enum Kind: String { case image, gif, video, youtube }
     enum Fit: String { case fill, center }   // 꽉 차게 자르기 / 가운데 두고 배경색
 
     private(set) var kind: Kind?
     private(set) var fileURL: URL?
     private(set) var aspect: CGFloat = 1      // 원본 가로÷세로
+    private(set) var youtubeID: String?
     private(set) var loading = false
     var lastError: String?
 
@@ -38,7 +39,9 @@ final class MediaStore {
         offsetY = CGFloat(d.object(forKey: "mediaOffsetY") as? Double ?? 0)
         background = Self.color(from: d.string(forKey: "mediaBackground")) ?? .black
         aspect = CGFloat(d.object(forKey: "mediaAspect") as? Double ?? 1)
-        if let k = d.string(forKey: "mediaKind").flatMap(Kind.init(rawValue:)),
+        if d.string(forKey: "mediaKind") == Kind.youtube.rawValue, let yt = d.string(forKey: "mediaYouTube") {
+            kind = .youtube; youtubeID = yt
+        } else if let k = d.string(forKey: "mediaKind").flatMap(Kind.init(rawValue:)),
            let name = d.string(forKey: "mediaFile") {
             let url = Self.folder.appendingPathComponent(name)
             if FileManager.default.fileExists(atPath: url.path) { kind = k; fileURL = url }
@@ -102,6 +105,8 @@ final class MediaStore {
                 aspect = await Self.videoAspect(url) ?? 16 / 9
             }
             if let old = fileURL { try? FileManager.default.removeItem(at: old) }
+            youtubeID = nil
+            d.removeObject(forKey: "mediaYouTube")
             self.kind = kind
             self.fileURL = url
             self.aspect = aspect
@@ -119,8 +124,49 @@ final class MediaStore {
 
     func clear() {
         if let old = fileURL { try? FileManager.default.removeItem(at: old) }
-        kind = nil; fileURL = nil
-        d.removeObject(forKey: "mediaKind"); d.removeObject(forKey: "mediaFile")
+        kind = nil; fileURL = nil; youtubeID = nil
+        d.removeObject(forKey: "mediaKind"); d.removeObject(forKey: "mediaFile"); d.removeObject(forKey: "mediaYouTube")
+    }
+
+    var hasMedia: Bool { fileURL != nil || youtubeID != nil }
+
+    /// 유튜브 링크를 넣는다. 영상을 내려받지 않고 유튜브 공식 재생기로 소리 없이 반복 재생한다.
+    func setYouTube(_ link: String) throws {
+        guard let id = Self.youtubeID(from: link) else {
+            throw SpotifyError.message("유튜브 링크를 못 알아봤어. 영상 주소를 그대로 붙여 넣어줘.")
+        }
+        if let old = fileURL { try? FileManager.default.removeItem(at: old) }
+        fileURL = nil
+        kind = .youtube
+        youtubeID = id
+        aspect = link.contains("/shorts/") ? 9.0 / 16.0 : 16.0 / 9.0
+        d.set(Kind.youtube.rawValue, forKey: "mediaKind")
+        d.set(id, forKey: "mediaYouTube")
+        d.removeObject(forKey: "mediaFile")
+        d.set(Double(aspect), forKey: "mediaAspect")
+        fit = .fill
+        resetLayout()
+        lastError = nil
+    }
+
+    /// youtu.be/아이디, watch?v=아이디, shorts/아이디, embed/아이디, live/아이디 모두 받는다.
+    static func youtubeID(from link: String) -> String? {
+        let t = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valid: (String) -> String? = { s in
+            let ok = s.count == 11 && s.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            return ok ? s : nil
+        }
+        if let v = valid(t) { return v }
+        guard let comps = URLComponents(string: t.hasPrefix("http") ? t : "https://" + t),
+              let host = comps.host?.lowercased() else { return nil }
+        if host.hasSuffix("youtu.be") {
+            return valid(String(comps.path.dropFirst().prefix(11)))
+        }
+        guard host.contains("youtube.com") || host.contains("youtube-nocookie.com") else { return nil }
+        if let v = comps.queryItems?.first(where: { $0.name == "v" })?.value { return valid(v) }
+        let parts = comps.path.split(separator: "/").map(String.init)
+        if parts.count >= 2, ["shorts", "embed", "live", "v"].contains(parts[0]) { return valid(String(parts[1].prefix(11))) }
+        return nil
     }
 
     private static func videoAspect(_ url: URL) async -> CGFloat? {

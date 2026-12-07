@@ -2,6 +2,7 @@ import AVFoundation
 import ImageIO
 import SwiftUI
 import UIKit
+import WebKit
 
 /// 인터넷 그림(앨범아트)을 받아 와서 기억해 두는 보기. 곡이 바뀔 때 깜빡이지 않게 이전 그림을 잠깐 유지한다.
 struct RemoteImage: View {
@@ -107,5 +108,39 @@ struct LoopingVideoView: UIViewRepresentable {
     static func dismantleUIView(_ v: PlayerView, coordinator: ()) {
         v.playerLayer.player?.pause()
         v.looper = nil
+    }
+}
+
+/// 유튜브 공식 재생기를 소리 없이, 컨트롤 없이, 무한 반복으로 띄운다. 영상은 내려받지 않는다.
+struct YouTubeLoopView: UIViewRepresentable {
+    let videoID: String
+
+    final class Coordinator { var loaded: String? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .black
+        web.scrollView.isScrollEnabled = false
+        web.isUserInteractionEnabled = false   // 꾹 누르기는 대시보드가 받는다
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {
+        guard context.coordinator.loaded != videoID else { return }
+        context.coordinator.loaded = videoID
+        let id = videoID.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        let params = "autoplay=1&mute=1&loop=1&playlist=\(id)&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0"
+        let html = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}</style>
+        </head><body><iframe src="https://www.youtube.com/embed/\(id)?\(params)" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>
+        """
+        // 유튜브는 재생기를 띄운 곳의 주소(리퍼러)가 있어야 재생한다.
+        web.loadHTMLString(html, baseURL: URL(string: "https://kuukan.local/"))
     }
 }

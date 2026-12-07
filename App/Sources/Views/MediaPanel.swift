@@ -32,8 +32,10 @@ struct MediaCanvas: View {
                 }
             case .gif: GIFView(url: url)
             case .video: LoopingVideoView(url: url)
-            case .none: EmptyView()
+            case .youtube, .none: EmptyView()
             }
+        } else if media.kind == .youtube, let id = media.youtubeID {
+            YouTubeLoopView(videoID: id)
         }
     }
 
@@ -66,7 +68,7 @@ struct MediaPanel: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottomTrailing) {
-                if media.fileURL != nil {
+                if media.hasMedia {
                     MediaCanvas(size: geo.size)
                         .contentShape(Rectangle())
                         .onLongPressGesture(minimumDuration: 0.6) { showEditor = true }
@@ -93,10 +95,14 @@ struct MediaPanel: View {
                 .foregroundStyle(Palette.dim)
             Text("좋아하는 사진·움짤·영상을 띄워봐")
                 .font(.system(size: 17, weight: .semibold))
-            PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos])) {
-                Label(media.loading ? "가져오는 중…" : "고르기", systemImage: "plus")
+            HStack(spacing: 12) {
+                PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos])) {
+                    Label(media.loading ? "가져오는 중…" : "사진에서 고르기", systemImage: "plus")
+                }
+                .glassButton(prominent: true)
+                Button { showEditor = true } label: { Label("유튜브 링크", systemImage: "play.rectangle") }
+                    .glassButton()
             }
-            .glassButton(prominent: true)
         }
         .onChange(of: pick) { _, item in
             guard let item else { return }
@@ -110,6 +116,7 @@ struct MediaEditorSheet: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.dismiss) private var dismiss
     @State private var pick: PhotosPickerItem?
+    @State private var link = ""
 
     @State private var zoom: CGFloat = 1
     @State private var offset: CGSize = .zero         // 미리보기 칸 기준 포인트
@@ -170,8 +177,23 @@ struct MediaEditorSheet: View {
                         Button("지우기", role: .destructive) { media.clear(); dismiss() }
                             .glassButton()
                     }
+                    HStack(spacing: 12) {
+                        TextField("유튜브 링크 붙여 넣기", text: $link)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 420)
+                        Button("유튜브 적용") {
+                            do { try media.setYouTube(link); zoom = 1; offset = .zero; link = "" }
+                            catch { media.lastError = error.localizedDescription }
+                        }
+                        .glassButton(prominent: true)
+                        .disabled(link.isEmpty)
+                    }
+                    if let e = media.lastError { Text(e).font(.footnote).foregroundStyle(.red) }
                     Text(media.kind == .image ? "두 손가락으로 벌려서 확대하고, 끌어서 보일 부분을 골라줘."
-                                              : "움짤·영상은 소리 없이 계속 반복돼. 작으면 꽉 차게, 아니면 가운데 두고 배경색을 골라줘.")
+                         : media.kind == .youtube ? "유튜브 영상은 내려받지 않고 유튜브 재생기로 소리 없이 계속 반복돼. 인터넷이 필요해."
+                         : "움짤·영상은 소리 없이 계속 반복돼. 작으면 꽉 차게, 아니면 가운데 두고 배경색을 골라줘.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

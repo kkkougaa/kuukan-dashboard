@@ -1,141 +1,170 @@
-import AudioToolbox
 import Foundation
 import Observation
-import UIKit
 
-/// 클리커 캐릭터의 마음. 누르면 딸깍 소리와 함께 머리가 꾹 눌리고 말풍선을 띄운다.
-/// 물·스트레칭·회의 알림도 이 캐릭터가 말풍선으로 알려준다.
+/// 클리커 캐릭터의 상태. 캐릭터 그림·움직임은 neofreekemo 와 같은 클리커 화면(ClickerWeb)이 그리고,
+/// 여기서는 가져온 .cvclk 파일 목록, 고른 캐릭터, 알림 말풍선을 다룬다.
 @MainActor
 @Observable
 final class ClickerModel {
-    private(set) var pressed = false
-    private(set) var face = 0            // 눌렸을 때 표정 번호(pressedImages 안에서)
-    private(set) var bubble: String?
-    private(set) var bubbleIsReminder = false
-    private(set) var bubbleID = 0
+    /// 가져온 캐릭터 파일 하나. 원래 .cvclk 를 그대로 보관하고, 여는 건 클리커 화면이 한다.
+    struct Entry: Codable, Identifiable, Equatable {
+        var id: String
+        var label: String
+        var names: [String] = []
+        var locked = false
+        var error = ""
+    }
+
+    struct Speech: Equatable {
+        let id: Int
+        let text: String
+    }
+
+    private(set) var entries: [Entry] = []
+    private(set) var selectedID: String = ""      // "" 이면 기본 캐릭터
+    private(set) var selectedIndex: Int = 0
+    /// 캐릭터를 다시 보내야 할 때 1씩 오른다.
+    private(set) var revision = 0
+    /// 캐릭터에게 시킬 말. id 가 바뀔 때마다 한 번 말한다.
+    private(set) var speech: Speech?
 
     private let settings: AppSettings
-    private var lineIndex = -1
-    private var hideTask: Task<Void, Never>?
-
+    private let d = UserDefaults.standard
+    private var speechCount = 0
     private var lastWater = Date()
     private var lastStretch = Date()
+    private var pendingReminder: String?
+    private var reminderRepeatAt: Date?
+    private var repeats = 0
 
-    // MARK: 캐릭터 그림 (꾹 눌러서 파일로 바꿀 수 있다)
-
-    enum Part: String, CaseIterable, Identifiable {
-        case body, face, pressed
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .body: return "몸"
-            case .face: return "평소 얼굴"
-            case .pressed: return "눌렸을 때 얼굴"
-            }
-        }
-    }
-
-    private(set) var bodyImage: UIImage?
-    private(set) var faceImage: UIImage?
-    private(set) var pressedImages: [UIImage] = []
-    private(set) var customParts: Set<Part> = []
-
-    private static var skinFolder: URL {
-        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("clicker", isDirectory: true)
-        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
-        return u
-    }
-
-    private static func customURL(_ p: Part) -> URL { skinFolder.appendingPathComponent("\(p.rawValue).png") }
-
-    func reloadSkin() {
-        func custom(_ p: Part) -> UIImage? {
-            let u = Self.customURL(p)
-            guard FileManager.default.fileExists(atPath: u.path) else { return nil }
-            return UIImage(contentsOfFile: u.path)
-        }
-        customParts = Set(Part.allCases.filter { custom($0) != nil })
-        bodyImage = custom(.body) ?? UIImage(named: "body")
-        faceImage = custom(.face) ?? UIImage(named: "head1")
-        if let p = custom(.pressed) {
-            pressedImages = [p]
-        } else {
-            pressedImages = ["head2", "head4"].compactMap { UIImage(named: $0) }
-        }
-    }
-
-    /// 파일 앱에서 고른 그림을 캐릭터 부위로 쓴다. 투명 배경 PNG 가 제일 잘 어울린다.
-    func setPart(_ part: Part, from url: URL) throws {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: url)
-        guard let img = UIImage(data: data), let png = img.pngData() else {
-            throw SpotifyError.message("그림 파일이 아니야.")
-        }
-        try png.write(to: Self.customURL(part), options: .atomic)
-        reloadSkin()
-    }
-
-    func resetPart(_ part: Part) {
-        try? FileManager.default.removeItem(at: Self.customURL(part))
-        reloadSkin()
-    }
+    static let maxFile = 200 * 1024 * 1024
 
     init(settings: AppSettings) {
         self.settings = settings
-        reloadSkin()
+        if let data = d.data(forKey: "clickerEntries"),
+           let list = try? JSONDecoder().decode([Entry].self, from: data) {
+            entries = list.filter { FileManager.default.fileExists(atPath: Self.fileURL($0.id).path) }
+        }
+        let sel = d.string(forKey: "clickerSelected") ?? ""
+        selectedID = entries.contains { $0.id == sel } ? sel : ""
+        selectedIndex = max(0, d.integer(forKey: "clickerIndex"))
     }
 
-    func pressDown() {
-        guard !pressed else { return }
-        pressed = true
-        face = pressedImages.isEmpty ? 0 : Int.random(in: 0..<pressedImages.count)
-        if settings.clickerSound { AudioServicesPlaySystemSound(1104) }
+    // MARK: 파일
 
-        // 알림 말풍선이 떠 있으면 누르는 걸 '확인'으로 친다.
-        if bubbleIsReminder {
-            show("좋아, 잘했어!", reminder: false, seconds: 1.5)
-            return
-        }
-        let lines = settings.clickerLines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard !lines.isEmpty else { return }
-        var next = Int.random(in: 0..<lines.count)
-        if lines.count > 1, next == lineIndex { next = (next + 1) % lines.count }
-        lineIndex = next
-        show(lines[next], reminder: false, seconds: 1.5)
+    static var folder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("KuukanClicker", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
     }
 
-    func pressUp() { pressed = false }
+    static func fileURL(_ id: String) -> URL { folder.appendingPathComponent(id + ".cvclk") }
 
-    /// 알림처럼 사용자가 누를 때까지 남는 말풍선.
-    func remind(_ text: String) { show(text, reminder: true, seconds: nil) }
+    func fileData(_ id: String) -> Data? {
+        guard !id.isEmpty, !id.contains("/"), !id.hasPrefix(".") else { return nil }
+        return try? Data(contentsOf: Self.fileURL(id), options: .mappedIfSafe)
+    }
 
-    func say(_ text: String, seconds: Double = 4) { show(text, reminder: false, seconds: seconds) }
+    var selectedLabel: String {
+        guard let e = entries.first(where: { $0.id == selectedID }) else { return "기본 캐릭터" }
+        if selectedIndex < e.names.count { return e.names[selectedIndex] }
+        return e.label
+    }
 
-    private func show(_ text: String, reminder: Bool, seconds: Double?) {
-        bubble = text
-        bubbleIsReminder = reminder
-        bubbleID += 1
-        hideTask?.cancel()
-        guard let seconds else { return }
-        let id = bubbleID
-        hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard let self, !Task.isCancelled, self.bubbleID == id else { return }
-            self.bubble = nil
-            self.bubbleIsReminder = false
-        }
+    /// 파일 앱에서 고른 .cvclk 를 들여온다. 파츠 파일(.cvpart)이나 모르는 파일은 거절한다.
+    @discardableResult
+    func importFile(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let bad = "읽을 수 없는 파일이야. 클리커에서 내보낸 .cvclk 가 맞는지 봐줘."
+        guard data.count >= 12, data.count <= Self.maxFile else { throw SpotifyError.message(bad) }
+        let bytes = [UInt8](data.prefix(8))
+        let locked = bytes == Array("BCVCLK2\n".utf8)
+        let parts = bytes == Array("BCVPART1".utf8)
+        let skip = data.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0
+        let json = [UInt8](data.prefix(skip + 1)).last == UInt8(ascii: "{")
+        if parts { throw SpotifyError.message("파츠만 담긴 파일(.cvpart)이야. 캐릭터 파일(.cvclk)을 골라줘.") }
+        guard locked || json else { throw SpotifyError.message(bad) }
+        let id = UUID().uuidString.lowercased()
+        try data.write(to: Self.fileURL(id), options: .atomic)
+        entries.append(Entry(id: id, label: url.deletingPathExtension().lastPathComponent))
+        saveEntries()
+        select(id, index: 0)
+        return id
+    }
+
+    func remove(_ id: String) {
+        try? FileManager.default.removeItem(at: Self.fileURL(id))
+        entries.removeAll { $0.id == id }
+        saveEntries()
+        if selectedID == id { select("", index: 0) }
+    }
+
+    func select(_ id: String, index: Int) {
+        selectedID = id
+        selectedIndex = max(0, index)
+        d.set(id, forKey: "clickerSelected")
+        d.set(selectedIndex, forKey: "clickerIndex")
+        revision += 1
+    }
+
+    /// 클리커 화면이 파일을 열어 본 결과(안에 든 캐릭터 이름, 실패 이유).
+    func note(_ id: String, names: [String], locked: Bool, error: String) {
+        guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
+        var e = entries[i]
+        if !names.isEmpty { e.names = names.map { String($0.prefix(60)) } }
+        e.locked = locked
+        e.error = error
+        if e != entries[i] { entries[i] = e; saveEntries() }
+    }
+
+    func settingsChanged() { revision += 1 }
+
+    private func saveEntries() {
+        if let data = try? JSONEncoder().encode(entries) { d.set(data, forKey: "clickerEntries") }
+    }
+
+    // MARK: 말풍선
+
+    func say(_ text: String) {
+        speechCount += 1
+        speech = Speech(id: speechCount, text: text)
+    }
+
+    /// 알림: 한 번 말하고, 캐릭터를 누를 때까지 1분마다 다시 말한다(최대 3번).
+    func remind(_ text: String) {
+        pendingReminder = text
+        reminderRepeatAt = Date().addingTimeInterval(60)
+        repeats = 0
+        say(text)
+    }
+
+    /// 캐릭터를 누르면 알림을 확인한 걸로 친다.
+    func clicked() {
+        guard pendingReminder != nil else { return }
+        pendingReminder = nil
+        reminderRepeatAt = nil
     }
 
     /// 1초마다 불린다. 근무 시간 안에서만 물·스트레칭 알림을 띄운다.
     func tick(now: Date, workStart: Int, workEnd: Int) {
+        if let text = pendingReminder, let at = reminderRepeatAt, now >= at {
+            repeats += 1
+            if repeats >= 2 {
+                pendingReminder = nil; reminderRepeatAt = nil
+            } else {
+                reminderRepeatAt = now.addingTimeInterval(60)
+            }
+            say(text)
+        }
         let m = WorkdayStore.minutes(of: now)
         guard m >= workStart, m < workEnd else {
             lastWater = now; lastStretch = now
             return
         }
-        guard !bubbleIsReminder else { return }
+        guard pendingReminder == nil else { return }
         if settings.waterEvery > 0, now.timeIntervalSince(lastWater) >= Double(settings.waterEvery * 60) {
             lastWater = now
             remind("물 마실 시간이야! 한 잔만~")

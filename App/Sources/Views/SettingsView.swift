@@ -5,7 +5,6 @@ struct SettingsView: View {
     @Environment(SpotifyService.self) private var spotify
     @Environment(CalendarService.self) private var calendar
     @Environment(\.dismiss) private var dismiss
-    @State private var linesText = ""
 
     var body: some View {
         @Bindable var settings = settings
@@ -79,20 +78,14 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("딸깍 소리", isOn: $settings.clickerSound)
-                    TextEditor(text: $linesText)
-                        .frame(minHeight: 120)
-                        .onChange(of: linesText) { _, t in
-                            settings.clickerLines = t.split(separator: "\n").map(String.init)
-                        }
                 } header: {
                     Text("클리커")
                 } footer: {
-                    Text("누를 때마다 나오는 말을 한 줄에 하나씩 적어줘. 캐릭터 그림은 캐릭터를 꾹 누르면 바꿀 수 있어.")
+                    Text("캐릭터 그림과 대사는 캐릭터를 꾹 눌러서 캐릭터 폴더(character.json 이 든 폴더)를 가져오면 바뀌어.")
                 }
             }
             .navigationTitle("설정")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
-            .onAppear { linesText = settings.clickerLines.joined(separator: "\n") }
             .onDisappear {
                 Task { await calendar.refresh() }
             }

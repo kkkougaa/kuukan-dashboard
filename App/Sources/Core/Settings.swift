@@ -26,7 +26,6 @@ final class AppSettings {
     var stretchEvery: Int { didSet { d.set(stretchEvery, forKey: "stretchEvery") } } // 분, 0 이면 끔
 
     // 클리커
-    var clickerLines: [String] { didSet { d.set(clickerLines, forKey: "clickerLines") } }
     var clickerSound: Bool { didSet { d.set(clickerSound, forKey: "clickerSound") } }
 
     init() {
@@ -40,7 +39,6 @@ final class AppSettings {
         workEnd = d.object(forKey: "workEnd") as? Int ?? 18 * 60
         waterEvery = d.object(forKey: "waterEvery") as? Int ?? 60
         stretchEvery = d.object(forKey: "stretchEvery") as? Int ?? 90
-        clickerLines = d.stringArray(forKey: "clickerLines") ?? ["딸깍.", "…또 눌렀어?", "이 손, 안 아파?"]
         clickerSound = d.object(forKey: "clickerSound") as? Bool ?? true
     }
 }
