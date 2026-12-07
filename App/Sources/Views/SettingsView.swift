@@ -1,0 +1,107 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(SpotifyService.self) private var spotify
+    @Environment(CalendarService.self) private var calendar
+    @Environment(\.dismiss) private var dismiss
+    @State private var linesText = ""
+
+    var body: some View {
+        @Bindable var settings = settings
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("스포티파이 앱 아이디", text: $settings.spotifyClientID)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    LabeledContent("돌아올 주소", value: SpotifyService.redirectURI)
+                        .textSelection(.enabled)
+                    if spotify.signedIn {
+                        Button("연결 끊기", role: .destructive) { spotify.signOut() }
+                    } else {
+                        Button("스포티파이 로그인") { Task { await spotify.signIn() } }
+                            .disabled(settings.spotifyClientID.isEmpty)
+                    }
+                    if let e = spotify.lastError { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                } header: {
+                    Text("스포티파이")
+                } footer: {
+                    Text("스포티파이 개발자 페이지에서 앱을 하나 만들고, 돌아올 주소에 위 주소를 그대로 넣은 뒤 앱 아이디를 붙여 넣어줘. 재생 조작은 프리미엄 계정에서만 돼.")
+                }
+
+                Section {
+                    Picker("가져오는 방법", selection: $settings.calendarMode) {
+                        ForEach(CalendarMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    switch settings.calendarMode {
+                    case .ics:
+                        TextField("일정 게시 링크 (ics)", text: $settings.icsURL)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .keyboardType(.URL)
+                    case .graph:
+                        TextField("마이크로소프트 앱 아이디", text: $settings.msClientID)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("회사(테넌트) 아이디 · 모르면 비워 둬", text: $settings.msTenant)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        LabeledContent("돌아올 주소", value: CalendarService.redirectURI)
+                            .textSelection(.enabled)
+                        if calendar.graphSignedIn {
+                            Button("연결 끊기", role: .destructive) { calendar.signOutGraph() }
+                        } else {
+                            Button("마이크로소프트 로그인") { Task { await calendar.signInGraph() } }
+                                .disabled(settings.msClientID.isEmpty)
+                        }
+                    }
+                    Stepper("회의 \(settings.meetingAlertMinutes)분 전에 알림", value: $settings.meetingAlertMinutes, in: 1...30)
+                    Button("지금 새로 고침") { Task { await calendar.refresh() } }
+                    if let e = calendar.lastError { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                } header: {
+                    Text("아웃룩 일정")
+                } footer: {
+                    Text("일정 게시 링크: 아웃룩 웹 → 설정 → 일정 → 공유 일정 → 일정 게시에서 '모든 세부 정보'로 게시하고 ics 링크를 복사해줘. 회사가 막아뒀다면 마이크로소프트 로그인 방식을 써봐(회사 관리자 승인이 필요할 수 있어).")
+                }
+
+                Section("근무 시간") {
+                    DatePicker("출근", selection: minutesBinding($settings.workStart), displayedComponents: .hourAndMinute)
+                    DatePicker("정시 퇴근", selection: minutesBinding($settings.workEnd), displayedComponents: .hourAndMinute)
+                }
+
+                Section {
+                    Stepper(settings.waterEvery == 0 ? "물 알림 끔" : "물 마시기 \(settings.waterEvery)분마다",
+                            value: $settings.waterEvery, in: 0...240, step: 15)
+                    Stepper(settings.stretchEvery == 0 ? "스트레칭 알림 끔" : "스트레칭 \(settings.stretchEvery)분마다",
+                            value: $settings.stretchEvery, in: 0...240, step: 15)
+                } header: {
+                    Text("물·스트레칭 알림")
+                } footer: {
+                    Text("근무 시간 동안 클리커가 말풍선으로 알려줘. 캐릭터를 누르면 확인!")
+                }
+
+                Section {
+                    Toggle("딸깍 소리", isOn: $settings.clickerSound)
+                    TextEditor(text: $linesText)
+                        .frame(minHeight: 120)
+                        .onChange(of: linesText) { _, t in
+                            settings.clickerLines = t.split(separator: "\n").map(String.init)
+                        }
+                } header: {
+                    Text("클리커")
+                } footer: {
+                    Text("누를 때마다 나오는 말을 한 줄에 하나씩 적어줘. 캐릭터 그림은 캐릭터를 꾹 누르면 바꿀 수 있어.")
+                }
+            }
+            .navigationTitle("설정")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
+            .onAppear { linesText = settings.clickerLines.joined(separator: "\n") }
+            .onDisappear {
+                Task { await calendar.refresh() }
+            }
+        }
+    }
+
+    private func minutesBinding(_ b: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: { Calendar.current.date(bySettingHour: b.wrappedValue / 60 % 24, minute: b.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
+            set: { b.wrappedValue = WorkdayStore.minutes(of: $0) })
+    }
+}

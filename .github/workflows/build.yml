@@ -1,0 +1,66 @@
+name: 언사인드 ipa 빌드
+
+# main 에 올라올 때마다 서명 없는 ipa 를 만들어 릴리즈에 올린다.
+# 사이드스토어·알트스토어·페더 같은 설치 앱에서 직접 서명해서 설치하면 된다.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v6
+
+      - name: 엑스코드 고르기
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: 도구 설치
+        run: brew install xcodegen ldid
+
+      - name: 버전 읽기
+        id: version
+        run: |
+          echo "version=$(awk '/MARKETING_VERSION/ {gsub(/"/, "", $2); print $2; exit}' project.yml)" >> "$GITHUB_OUTPUT"
+
+      - name: 빌드
+        run: |
+          xcodegen generate
+          xcodebuild -version
+          xcodebuild -project Kuukan.xcodeproj -target Kuukan -sdk iphoneos -configuration Release \
+            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: ipa 만들기
+        run: |
+          APP=build/Release-iphoneos/Kuukan.app
+          ls "$APP"
+          ldid -S "$APP/Kuukan"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry "Kuukan_${{ steps.version.outputs.version }}.ipa" Payload
+
+      - name: 빌드 결과 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kuukan_${{ steps.version.outputs.version }}
+          path: Kuukan_${{ steps.version.outputs.version }}.ipa
+
+      - name: 릴리즈 올리기
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.version.outputs.version }}-build${{ github.run_number }}
+          name: 쿠칸 대시보드 v${{ steps.version.outputs.version }} (빌드 ${{ github.run_number }})
+          body: |
+            서명 없는 ipa 야. 사이드스토어·알트스토어·페더 같은 설치 앱에서 서명해서 설치해줘.
+            아이패드 운영체제 26 이상이면 진짜 리퀴드 글래스로 보이고, 17~18에서는 반투명 유리 대체 효과로 보여.
+          files: Kuukan_${{ steps.version.outputs.version }}.ipa
+          make_latest: true
