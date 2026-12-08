@@ -49,8 +49,11 @@ struct MeetingCard: View {
 
     var body: some View {
         let next = calendar.nextMeeting(after: now)
+        let current = calendar.currentMeeting(at: now)
         VStack(alignment: .leading, spacing: 6) {
-            if let m = next {
+            if let c = current {
+                inProgress(c, next: next)
+            } else if let m = next {
                 let days = Self.daysAhead(m.start, from: now)
                 HStack(spacing: 8) {
                     Text("다음 회의")
@@ -110,6 +113,43 @@ struct MeetingCard: View {
         .glassCard(cornerRadius: 32, tint: Color.black.opacity(0.45), interactive: true)
         .sheet(isPresented: $showList) { MeetingListSheet(now: now) }
         .sheet(isPresented: $showAdd) { AddMeetingSheet() }
+    }
+
+    /// 회의 중: 남은 시간을 크게, 진행 막대, 그다음 회의는 작게.
+    @ViewBuilder private func inProgress(_ c: Meeting, next: Meeting?) -> some View {
+        let total = max(c.end.timeIntervalSince(c.start), 60)
+        let done = min(max(now.timeIntervalSince(c.start) / total, 0), 1)
+        let left = Int(ceil(c.end.timeIntervalSince(now) / 60))
+        HStack(spacing: 6) {
+            Circle().fill(Palette.meeting).frame(width: 8, height: 8)
+            Text("회의 중")
+                .font(.app(size: 13, weight: .bold))
+                .foregroundStyle(Palette.meeting)
+        }
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(left >= 60 ? "\(left / 60):\(String(format: "%02d", left % 60))" : "\(left)")
+                .font(.app(size: 42, weight: .heavy).monospacedDigit())
+            Text(left >= 60 ? "남음" : "분 남음")
+                .font(.app(size: 15, weight: .bold))
+                .foregroundStyle(Palette.dim)
+        }
+        Text(c.title)
+            .font(.app(size: 16, weight: .bold))
+            .lineLimit(1)
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.15))
+                Capsule().fill(Palette.meeting).frame(width: g.size.width * done)
+            }
+        }
+        .frame(height: 5)
+        .padding(.top, 2)
+        if let n = next {
+            Text("다음 \(WorkdayStore.hhmm(WorkdayStore.minutes(of: n.start))) · \(n.title)")
+                .font(.app(size: 12))
+                .foregroundStyle(Palette.dim)
+                .lineLimit(1)
+        }
     }
 
     /// 오늘이면 0, 내일이면 1 … (날짜 기준)
@@ -344,6 +384,7 @@ struct WorkdaySheet: View {
 struct MeetingBanner: View {
     let meeting: Meeting
     let now: Date
+    var onGo: () -> Void
     var onDismiss: () -> Void
 
     var body: some View {
@@ -363,15 +404,103 @@ struct MeetingBanner: View {
                 }
             }
             Spacer(minLength: 8)
-            Button("확인", action: onDismiss)
+            Button("닫기", action: onDismiss)
                 .font(.app(size: 16, weight: .bold))
-                .glassButton(prominent: true, tint: .white)
-                .foregroundStyle(.black)
+                .glassButton()
+            Button(action: onGo) {
+                Label("가기", systemImage: "figure.walk")
+                    .font(.app(size: 16, weight: .bold))
+            }
+            .glassButton(prominent: true, tint: Palette.meeting)
+            .foregroundStyle(.black)
         }
         .padding(.vertical, 14)
         .padding(.leading, 18)
         .padding(.trailing, 14)
-        .frame(width: 580)
+        .frame(width: 640)
+        .glassCard(cornerRadius: 28)
+    }
+}
+
+/// 회의 가는 동안 화면 전체를 반투명 검정으로 덮고 가운데에 어디 갔는지 띄운다.
+/// 아무 데나 누르거나 회의가 끝나면 걷힌다.
+struct AwayOverlay: View {
+    let meeting: Meeting
+    let now: Date
+    var onBack: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72)
+            VStack(spacing: 18) {
+                Image(systemName: "figure.walk.departure")
+                    .font(.app(size: 44, weight: .semibold))
+                    .foregroundStyle(Palette.meeting)
+                Text("회의 갔습니다~")
+                    .font(.app(size: 52, weight: .heavy))
+                VStack(spacing: 8) {
+                    Text(meeting.title)
+                        .font(.app(size: 26, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                    Text("\(WorkdayStore.hhmm(WorkdayStore.minutes(of: meeting.start))) – \(WorkdayStore.hhmm(WorkdayStore.minutes(of: meeting.end)))")
+                        .font(.app(size: 22, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
+                    if !meeting.location.isEmpty {
+                        Label(meeting.location, systemImage: "mappin.and.ellipse")
+                            .font(.app(size: 20, weight: .semibold))
+                            .foregroundStyle(Palette.meeting)
+                    }
+                }
+                Text(status)
+                    .font(.app(size: 15))
+                    .foregroundStyle(Palette.dim)
+                    .padding(.top, 6)
+            }
+            .padding(48)
+            .frame(maxWidth: 700)
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onBack)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("누르면 돌아온 걸로 하고 화면을 다시 밝힌다")
+    }
+
+    private var status: String {
+        if now < meeting.start {
+            return "\(MeetingCard.until(meeting.start, from: now)) 시작 · 누르면 돌아온 걸로 할게"
+        }
+        let left = Int(ceil(meeting.end.timeIntervalSince(now) / 60))
+        return "끝나기까지 \(left)분 · 누르면 돌아온 걸로 할게"
+    }
+}
+
+/// 퇴근길 비·눈 알림 띠.
+struct RainBanner: View {
+    let text: String
+    var onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "umbrella.fill")
+                .font(.app(size: 22, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: 48, height: 48)
+                .background(Color(red: 0.45, green: 0.72, blue: 1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Text(text)
+                .font(.app(size: 17, weight: .bold))
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            Button("알겠어", action: onDismiss)
+                .font(.app(size: 16, weight: .bold))
+                .glassButton()
+        }
+        .padding(.vertical, 14)
+        .padding(.leading, 18)
+        .padding(.trailing, 14)
+        .frame(width: 640)
         .glassCard(cornerRadius: 28)
     }
 }

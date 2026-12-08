@@ -35,6 +35,9 @@ final class AppSettings {
     /// 노래에 맞춰 클리커가 머리를 까딱이는지, 박자를 얼마나 당기거나 늦출지(밀리초).
     var clickerBeat: Bool { didSet { d.set(clickerBeat, forKey: "clickerBeat") } }
     var beatOffset: Int { didSet { d.set(beatOffset, forKey: "beatOffset") } }
+    /// 퇴근길 비·눈 알림과 그 시각(자정부터 분). 기본 18:58.
+    var rainAlert: Bool { didSet { d.set(rainAlert, forKey: "rainAlert") } }
+    var rainAlertTime: Int { didSet { d.set(rainAlertTime, forKey: "rainAlertTime") } }
     var showLyrics: Bool { didSet { d.set(showLyrics, forKey: "showLyrics") } }
     var albumArtSize: Double { didSet { d.set(albumArtSize, forKey: "albumArtSize") } }
     static let albumArtRange: ClosedRange<Double> = 200...450
@@ -49,6 +52,8 @@ final class AppSettings {
         msSharedCalendars = d.bool(forKey: "msSharedCalendars")
         clickerBeat = d.object(forKey: "clickerBeat") == nil ? true : d.bool(forKey: "clickerBeat")
         beatOffset = d.integer(forKey: "beatOffset")
+        rainAlert = d.object(forKey: "rainAlert") == nil ? true : d.bool(forKey: "rainAlert")
+        rainAlertTime = d.object(forKey: "rainAlertTime") == nil ? 18 * 60 + 58 : d.integer(forKey: "rainAlertTime")
         showLyrics = d.object(forKey: "showLyrics") == nil ? true : d.bool(forKey: "showLyrics")
         albumArtSize = d.object(forKey: "albumArtSize") == nil ? 340 : d.double(forKey: "albumArtSize")
         meetingAlertMinutes = d.object(forKey: "meetingAlertMinutes") as? Int ?? 5

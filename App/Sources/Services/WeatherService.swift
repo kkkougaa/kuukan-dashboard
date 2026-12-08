@@ -14,6 +14,9 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
     }
 
     private(set) var now: Now?
+    /// 시간별 예보(오늘·내일): 그 시각, 비 올 확률(%), 날씨 코드.
+    struct Hour: Equatable { let time: Date; let rainChance: Int; let code: Int }
+    private(set) var hours: [Hour] = []
     private let manager = CLLocationManager()
     private var coord = CLLocationCoordinate2D(latitude: 37.5665, longitude: 126.9780) // 위치를 못 받으면 서울
     private var pollTask: Task<Void, Never>?
@@ -57,18 +60,42 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
             URLQueryItem(name: "longitude", value: String(coord.longitude)),
             URLQueryItem(name: "current", value: "temperature_2m,weather_code"),
             URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
+            URLQueryItem(name: "hourly", value: "precipitation_probability,weather_code"),
+            URLQueryItem(name: "timeformat", value: "unixtime"),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "1")
+            URLQueryItem(name: "forecast_days", value: "2")
         ]
         struct Cur: Decodable { let temperature_2m: Double; let weather_code: Int }
         struct Day: Decodable { let temperature_2m_max: [Double]; let temperature_2m_min: [Double] }
-        struct R: Decodable { let current: Cur; let daily: Day }
+        struct Hourly: Decodable { let time: [Double]; let precipitation_probability: [Int?]?; let weather_code: [Int?]? }
+        struct R: Decodable { let current: Cur; let daily: Day; let hourly: Hourly? }
         guard let res = try? await URLSession.shared.data(from: c.url!),
               let r = try? JSONDecoder().decode(R.self, from: res.0) else { return }
         now = Now(temp: r.current.temperature_2m,
                   high: r.daily.temperature_2m_max.first ?? r.current.temperature_2m,
                   low: r.daily.temperature_2m_min.first ?? r.current.temperature_2m,
                   code: r.current.weather_code)
+        if let h = r.hourly {
+            hours = h.time.enumerated().map { i, t in
+                Hour(time: Date(timeIntervalSince1970: t),
+                     rainChance: (h.precipitation_probability?[safe: i] ?? nil) ?? 0,
+                     code: (h.weather_code?[safe: i] ?? nil) ?? 0)
+            }
+        }
+    }
+
+    /// from 부터 to 사이에 비나 눈이 올 것 같은지. 오면 (가장 높은 확률, 비인지 눈인지) 를 돌려준다.
+    func wetOutlook(from: Date, to: Date) -> (chance: Int, snow: Bool)? {
+        let span = hours.filter { $0.time >= from.addingTimeInterval(-1800) && $0.time <= to }
+        guard !span.isEmpty else { return nil }
+        let wet = span.filter { $0.rainChance >= 50 || Self.isWet($0.code) }
+        guard !wet.isEmpty else { return nil }
+        let snow = wet.contains { (71...77).contains($0.code) || $0.code == 85 || $0.code == 86 }
+        return (wet.map(\.rainChance).max() ?? 0, snow)
+    }
+
+    static func isWet(_ code: Int) -> Bool {
+        (51...67).contains(code) || (71...77).contains(code) || (80...86).contains(code) || (95...99).contains(code)
     }
 
     /// 날씨 코드 → (설명, 그림 이름)
@@ -85,4 +112,8 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
         default: return ("날씨", "cloud.fill")
         }
     }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

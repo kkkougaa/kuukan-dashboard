@@ -77,6 +77,10 @@ struct SettingsView: View {
                 Section("근무 시간") {
                     DatePicker("출근", selection: minutesBinding($settings.workStart), displayedComponents: .hourAndMinute)
                     DatePicker("정시 퇴근", selection: minutesBinding($settings.workEnd), displayedComponents: .hourAndMinute)
+                    Toggle("퇴근길 비·눈 알림", isOn: $settings.rainAlert)
+                    if settings.rainAlert {
+                        DatePicker("비·눈 알려줄 시각", selection: minutesBinding($settings.rainAlertTime), displayedComponents: .hourAndMinute)
+                    }
                 }
 
                 Section {

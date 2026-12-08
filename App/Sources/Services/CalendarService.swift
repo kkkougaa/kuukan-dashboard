@@ -78,6 +78,11 @@ final class CalendarService {
         Task { await scheduleNotifications() }
     }
 
+    /// 지금 하고 있는 회의(여러 개면 가장 늦게 시작한 것).
+    func currentMeeting(at now: Date) -> Meeting? {
+        upcoming.filter { $0.start <= now && $0.end > now }.max { $0.start < $1.start }
+    }
+
     /// 지금 진행 중이 아닌, 다음에 시작하는 회의.
     func nextMeeting(after now: Date) -> Meeting? {
         upcoming.first { $0.start > now }

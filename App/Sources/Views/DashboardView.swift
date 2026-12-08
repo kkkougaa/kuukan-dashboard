@@ -12,6 +12,10 @@ struct DashboardView: View {
     @State private var showSettings = false
     @State private var bannerMeeting: Meeting?
     @State private var alertedIDs: Set<String> = []
+    @State private var awayMeeting: Meeting?
+    @State private var rainCheckedDay = ""
+    @State private var rainNotice: String?
+    @Environment(WeatherService.self) private var weather
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -33,10 +37,18 @@ struct DashboardView: View {
             }
             .padding(24)
 
+            if let r = rainNotice, bannerMeeting == nil {
+                RainBanner(text: r) { withAnimation(.spring) { rainNotice = nil } }
+                    .padding(.top, 18)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(2)
+            }
             if let m = bannerMeeting {
-                MeetingBanner(meeting: m, now: now) {
+                MeetingBanner(meeting: m, now: now, onGo: {
+                    withAnimation(.easeInOut(duration: 0.4)) { bannerMeeting = nil; awayMeeting = m }
+                }, onDismiss: {
                     withAnimation(.spring) { bannerMeeting = nil }
-                }
+                })
                 .padding(.top, 18)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .zIndex(2)
@@ -51,6 +63,15 @@ struct DashboardView: View {
             GeometryReader { geo in
                 ClickerView(panel: geo.size)
                     .frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
+        .overlay {
+            // 회의 가는 동안은 클리커까지 전부 덮는다.
+            if let m = awayMeeting {
+                AwayOverlay(meeting: m, now: now) {
+                    withAnimation(.easeInOut(duration: 0.4)) { awayMeeting = nil }
+                }
+                .transition(.opacity)
             }
         }
         .ignoresSafeArea()
@@ -98,10 +119,34 @@ struct DashboardView: View {
         .accessibilityLabel("설정")
     }
 
+    /// 정해 둔 시각(기본 18:58)에 하루 한 번, 퇴근길(그 뒤 4시간)에 비나 눈이 오면 알려준다.
+    private func checkRain(_ t: Date) {
+        guard settings.rainAlert else { return }
+        let day = WorkdayStore.dayKey(t)
+        guard rainCheckedDay != day, WorkdayStore.minutes(of: t) >= settings.rainAlertTime else { return }
+        // 앱을 늦게 켰으면(알림 시각에서 30분 넘게 지남) 오늘은 건너뛴다.
+        guard WorkdayStore.minutes(of: t) < settings.rainAlertTime + 30 else { rainCheckedDay = day; return }
+        rainCheckedDay = day
+        guard let w = weather.wetOutlook(from: t, to: t.addingTimeInterval(4 * 3600)) else { return }
+        let what = w.snow ? "눈" : "비"
+        let line = w.chance > 0
+            ? "퇴근길에 \(what) 올 수도 있어(\(w.chance)%)! \(w.snow ? "따뜻하게 입고" : "우산") 챙겨~"
+            : "퇴근길에 \(what) 소식 있어! \(w.snow ? "따뜻하게 입고" : "우산") 챙겨~"
+        clicker.remind(line)
+        withAnimation(.spring) { rainNotice = line }
+    }
+
     private func tick(_ t: Date) {
         now = t
         workday.rollOverIfNeeded(now: t)
-        clicker.tick(now: t, workStart: workday.start, workEnd: workday.end)
+        // 회의 가 있는 동안은 물·스트레칭 알림을 쉰다(돌아오면 그때부터 다시 센다).
+        if awayMeeting == nil {
+            clicker.tick(now: t, workStart: workday.start, workEnd: workday.end)
+        }
+        if let a = awayMeeting, a.end <= t {
+            withAnimation(.easeInOut(duration: 0.4)) { awayMeeting = nil }
+        }
+        checkRain(t)
 
         // 회의 N분 전 알림창 + 클리커 말풍선
         let lead = TimeInterval(settings.meetingAlertMinutes * 60)
