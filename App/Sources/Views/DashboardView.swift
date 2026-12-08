@@ -13,6 +13,9 @@ struct DashboardView: View {
     @State private var bannerMeeting: Meeting?
     @State private var alertedIDs: Set<String> = []
     @State private var awayMeeting: Meeting?
+    /// 회의 말고 그냥 자리 비움.
+    @State private var awayPlain = false
+    @State private var askAway = false
     @State private var rainCheckedDay = ""
     @State private var rainNotice: String?
     @Environment(WeatherService.self) private var weather
@@ -26,6 +29,10 @@ struct DashboardView: View {
                     .frame(maxWidth: .infinity)
                 VStack(spacing: 16) {
                     ClockWeatherCard(now: now)
+                        .contentShape(Rectangle())
+                        .onTapGesture { askAway = true }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("누르면 자리 비움으로 바꿀 수 있어")
                     HStack(spacing: 16) {
                         MeetingCard(now: now)
                         WorkdayCard(now: now)
@@ -67,14 +74,20 @@ struct DashboardView: View {
         }
         .overlay {
             // 회의 가는 동안은 클리커까지 전부 덮는다.
-            if let m = awayMeeting {
-                AwayOverlay(meeting: m, now: now) {
-                    withAnimation(.easeInOut(duration: 0.4)) { awayMeeting = nil }
+            if awayMeeting != nil || awayPlain {
+                AwayOverlay(meeting: awayMeeting, now: now) {
+                    withAnimation(.easeInOut(duration: 0.4)) { awayMeeting = nil; awayPlain = false }
                 }
                 .transition(.opacity)
             }
         }
         .ignoresSafeArea()
+        .alert("자리 비움 처리할까요?", isPresented: $askAway) {
+            Button("자리 비움") { withAnimation(.easeInOut(duration: 0.4)) { awayPlain = true } }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("화면을 어둡게 덮어 둘게. 아무 데나 누르면 돌아와.")
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onReceive(timer) { t in tick(t) }
     }
@@ -140,7 +153,7 @@ struct DashboardView: View {
         now = t
         workday.rollOverIfNeeded(now: t)
         // 회의 가 있는 동안은 물·스트레칭 알림을 쉰다(돌아오면 그때부터 다시 센다).
-        if awayMeeting == nil {
+        if awayMeeting == nil && !awayPlain {
             clicker.tick(now: t, workStart: workday.start, workEnd: workday.end)
         }
         if let a = awayMeeting, a.end <= t {

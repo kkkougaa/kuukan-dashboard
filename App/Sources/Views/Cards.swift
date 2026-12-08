@@ -425,13 +425,30 @@ struct MeetingBanner: View {
 /// 회의 가는 동안 화면 전체를 반투명 검정으로 덮고 가운데에 어디 갔는지 띄운다.
 /// 아무 데나 누르거나 회의가 끝나면 걷힌다.
 struct AwayOverlay: View {
-    let meeting: Meeting
+    /// 회의 가는 거면 그 회의, 그냥 자리 비움이면 nil.
+    let meeting: Meeting?
     let now: Date
     var onBack: () -> Void
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.72)
+            if let meeting {
+                meetingInfo(meeting)
+            } else {
+                Text("자리 비움")
+                    .font(.app(size: 64, weight: .heavy))
+            }
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onBack)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("누르면 돌아온 걸로 하고 화면을 다시 밝힌다")
+    }
+
+    private func meetingInfo(_ meeting: Meeting) -> some View {
             VStack(spacing: 18) {
                 Image(systemName: "figure.walk.departure")
                     .font(.app(size: 44, weight: .semibold))
@@ -452,23 +469,16 @@ struct AwayOverlay: View {
                             .foregroundStyle(Palette.meeting)
                     }
                 }
-                Text(status)
+                Text(status(meeting))
                     .font(.app(size: 15))
                     .foregroundStyle(Palette.dim)
                     .padding(.top, 6)
             }
             .padding(48)
             .frame(maxWidth: 700)
-        }
-        .ignoresSafeArea()
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onBack)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("누르면 돌아온 걸로 하고 화면을 다시 밝힌다")
     }
 
-    private var status: String {
+    private func status(_ meeting: Meeting) -> String {
         if now < meeting.start {
             return "\(MeetingCard.until(meeting.start, from: now)) 시작 · 누르면 돌아온 걸로 할게"
         }
