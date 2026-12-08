@@ -11,6 +11,8 @@ struct Meeting: Identifiable, Equatable, Codable {
     var calendar: String = ""
     /// 형이 이 기기에만 직접 추가한 일정(아웃룩에는 안 올라간다).
     var local: Bool = false
+    /// 온라인 회의(Teams 등) 참여 링크. 없으면 nil.
+    var joinURL: String? = nil
 }
 
 /// 마이크로소프트 계정에서 볼 수 있는 일정(캘린더) 하나. 남이 공유해 준 팀 일정도 여기 들어온다.
@@ -76,6 +78,11 @@ final class CalendarService {
     private func saveLocals() {
         if let data = try? JSONEncoder().encode(locals) { UserDefaults.standard.set(data, forKey: "localMeetings") }
         Task { await scheduleNotifications() }
+    }
+
+    /// 이 회의와 시간이 겹치는 다른 회의들.
+    func overlaps(_ m: Meeting) -> [Meeting] {
+        upcoming.filter { $0.id != m.id && $0.start < m.end && m.start < $0.end }
     }
 
     /// 지금 하고 있는 회의(여러 개면 가장 늦게 시작한 것).
@@ -236,7 +243,7 @@ final class CalendarService {
         let iso = ISO8601DateFormatter()
         let query = "startDateTime=\(iso.string(from: from))&endDateTime=\(iso.string(from: to))"
             + "&$orderby=start/dateTime&$top=50"
-            + "&$select=id,subject,start,end,location,isCancelled,showAs"
+            + "&$select=id,subject,start,end,location,isCancelled,showAs,isOnlineMeeting,onlineMeeting,onlineMeetingUrl"
         let picked = settings.msCalendarIDs
         // 고른 게 없으면 내 기본 일정(초대받은 회의도 여기 다 들어온다).
         var targets: [(path: String, name: String)] = []
@@ -255,7 +262,9 @@ final class CalendarService {
         struct E: Decodable {
             let id: String; let subject: String?; let start: DT; let end: DT
             let location: Loc?; let isCancelled: Bool?; let showAs: String?
+            let onlineMeeting: Online?; let onlineMeetingUrl: String?
         }
+        struct Online: Decodable { let joinUrl: String? }
         struct R: Decodable { let value: [E] }
 
         let f = DateFormatter()
@@ -279,7 +288,8 @@ final class CalendarService {
                 // 같은 회의가 내 일정과 팀 일정에 둘 다 있으면 한 번만.
                 guard seen.insert("\(title)|\(Int(s.timeIntervalSince1970))").inserted else { continue }
                 out.append(Meeting(id: e.id, title: title, start: s, end: en,
-                                   location: e.location?.displayName ?? "", calendar: t.name))
+                                   location: e.location?.displayName ?? "", calendar: t.name,
+                                   joinURL: e.onlineMeeting?.joinUrl ?? e.onlineMeetingUrl))
             }
         }
         if !anyOK, let firstError {

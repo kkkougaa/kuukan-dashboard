@@ -43,7 +43,10 @@ struct ClockWeatherCard: View {
 /// 다음 회의 카드. 누르면 다가오는 회의 목록, 꾹 누르면 이 기기에만 저장하는 일정 추가.
 struct MeetingCard: View {
     let now: Date
+    /// "가기"를 누르면 회의 갔습니다 화면을 띄운다.
+    var onGo: (Meeting) -> Void = { _ in }
     @Environment(CalendarService.self) private var calendar
+    @Environment(\.openURL) private var openURL
     @State private var showList = false
     @State private var showAdd = false
 
@@ -73,7 +76,11 @@ struct MeetingCard: View {
                         Text("· " + Self.until(m.start, from: now))
                             .font(.app(size: 13, weight: .bold))
                             .foregroundStyle(Palette.meeting)
+                            .lineLimit(1)
                     }
+                    Spacer(minLength: 4)
+                    // 곧 시작하는 회의(30분 안)면 참여·가기 버튼.
+                    if m.start.timeIntervalSince(now) <= 30 * 60 { actions(m) }
                 }
                 Text(WorkdayStore.hhmm(WorkdayStore.minutes(of: m.start)))
                     .font(.app(size: 42, weight: .heavy).monospacedDigit())
@@ -81,12 +88,16 @@ struct MeetingCard: View {
                 Text(m.title)
                     .font(.app(size: 16, weight: .bold))
                     .lineLimit(2)
-                let sub = [m.local ? "직접 추가" : "", m.location].filter { !$0.isEmpty }.joined(separator: " · ")
-                if !sub.isEmpty {
-                    Text(sub)
-                        .font(.app(size: 13))
-                        .foregroundStyle(Palette.dim)
-                        .lineLimit(1)
+                if let warn = overlapLine(m) {
+                    warn
+                } else {
+                    let sub = [m.local ? "직접 추가" : "", m.location].filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !sub.isEmpty {
+                        Text(sub)
+                            .font(.app(size: 13))
+                            .foregroundStyle(Palette.dim)
+                            .lineLimit(1)
+                    }
                 }
             } else {
                 Text("다음 회의")
@@ -125,6 +136,8 @@ struct MeetingCard: View {
             Text("회의 중")
                 .font(.app(size: 13, weight: .bold))
                 .foregroundStyle(Palette.meeting)
+            Spacer(minLength: 4)
+            actions(c)
         }
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(left >= 60 ? "\(left / 60):\(String(format: "%02d", left % 60))" : "\(left)")
@@ -144,12 +157,46 @@ struct MeetingCard: View {
         }
         .frame(height: 5)
         .padding(.top, 2)
-        if let n = next {
+        if let warn = overlapLine(c) {
+            warn
+        } else if let n = next {
             Text("다음 \(WorkdayStore.hhmm(WorkdayStore.minutes(of: n.start))) · \(n.title)")
                 .font(.app(size: 12))
                 .foregroundStyle(Palette.dim)
                 .lineLimit(1)
         }
+    }
+
+    /// 참여(온라인 회의 링크가 있을 때)·가기 버튼.
+    @ViewBuilder private func actions(_ m: Meeting) -> some View {
+        HStack(spacing: 6) {
+            if let link = m.joinURL, let url = URL(string: link) {
+                Button { openURL(url) } label: {
+                    Label("참여", systemImage: "video.fill").font(.app(size: 13, weight: .bold))
+                }
+                .glassButton(prominent: true, tint: Color(red: 0.36, green: 0.42, blue: 0.95))
+                .controlSize(.small)
+                .accessibilityLabel("온라인 회의 참여")
+            }
+            Button { onGo(m) } label: {
+                Label("가기", systemImage: "figure.walk").font(.app(size: 13, weight: .bold))
+            }
+            .glassButton(prominent: true, tint: Palette.meeting)
+            .foregroundStyle(.black)
+            .controlSize(.small)
+            .accessibilityLabel("회의 갔습니다 화면 띄우기")
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    /// 시간이 겹치는 회의가 있으면 그 회의도 같이 알려준다.
+    private func overlapLine(_ m: Meeting) -> Text? {
+        let others = calendar.overlaps(m)
+        guard let o = others.first else { return nil }
+        let more = others.count > 1 ? " 외 \(others.count - 1)개" : ""
+        return Text("⚠️ 겹침 · \(WorkdayStore.hhmm(WorkdayStore.minutes(of: o.start))) \(o.title)\(more)")
+            .font(.app(size: 13, weight: .bold))
+            .foregroundStyle(Color.orange)
     }
 
     /// 오늘이면 0, 내일이면 1 … (날짜 기준)
@@ -238,6 +285,13 @@ struct MeetingListSheet: View {
                             if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary) }
                         }
                         Spacer(minLength: 0)
+                        if !calendar.overlaps(m).isEmpty {
+                            Text("겹침")
+                                .font(.caption.weight(.heavy))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                .background(Color.orange, in: Capsule())
+                        }
                         let days = MeetingCard.daysAhead(m.start, from: now)
                         if days > 0 {
                             Text("\(days)일 뒤")
@@ -384,8 +438,11 @@ struct WorkdaySheet: View {
 struct MeetingBanner: View {
     let meeting: Meeting
     let now: Date
+    /// 같은 시간에 겹치는 다른 회의들(둘 다 안내).
+    var overlaps: [Meeting] = []
     var onGo: () -> Void
     var onDismiss: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(spacing: 16) {
@@ -402,8 +459,20 @@ struct MeetingBanner: View {
                 if !meeting.location.isEmpty {
                     Text(meeting.location).font(.app(size: 13)).foregroundStyle(Palette.dim).lineLimit(1)
                 }
+                ForEach(overlaps) { o in
+                    Text("⚠️ 겹침: \(WorkdayStore.hhmm(WorkdayStore.minutes(of: o.start)))–\(WorkdayStore.hhmm(WorkdayStore.minutes(of: o.end))) \(o.title)\(o.location.isEmpty ? "" : " · " + o.location)")
+                        .font(.app(size: 13, weight: .bold))
+                        .foregroundStyle(Color.orange)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
+            if let link = meeting.joinURL, let url = URL(string: link) {
+                Button { openURL(url) } label: {
+                    Label("참여", systemImage: "video.fill").font(.app(size: 16, weight: .bold))
+                }
+                .glassButton(prominent: true, tint: Color(red: 0.36, green: 0.42, blue: 0.95))
+            }
             Button("닫기", action: onDismiss)
                 .font(.app(size: 16, weight: .bold))
                 .glassButton()
@@ -417,7 +486,7 @@ struct MeetingBanner: View {
         .padding(.vertical, 14)
         .padding(.leading, 18)
         .padding(.trailing, 14)
-        .frame(width: 640)
+        .frame(width: 720)
         .glassCard(cornerRadius: 28)
     }
 }
@@ -432,12 +501,14 @@ struct AwayOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.72)
+            // 뒤 화면을 살짝 흐리게 하고 그 위에 반투명 검정.
+            Rectangle().fill(.ultraThinMaterial)
+            Color.black.opacity(0.55)
             if let meeting {
                 meetingInfo(meeting)
             } else {
                 Text("자리 비움")
-                    .font(.app(size: 64, weight: .heavy))
+                    .font(.app(size: 72, weight: .heavy))
             }
         }
         .ignoresSafeArea()
@@ -454,14 +525,14 @@ struct AwayOverlay: View {
                     .font(.app(size: 44, weight: .semibold))
                     .foregroundStyle(Palette.meeting)
                 Text("회의 갔습니다~")
-                    .font(.app(size: 52, weight: .heavy))
+                    .font(.app(size: 60, weight: .heavy))
                 VStack(spacing: 8) {
                     Text(meeting.title)
-                        .font(.app(size: 26, weight: .bold))
+                        .font(.app(size: 28, weight: .bold))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                     Text("\(WorkdayStore.hhmm(WorkdayStore.minutes(of: meeting.start))) – \(WorkdayStore.hhmm(WorkdayStore.minutes(of: meeting.end)))")
-                        .font(.app(size: 22, weight: .semibold).monospacedDigit())
+                        .font(.app(size: 24, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
                     if !meeting.location.isEmpty {
                         Label(meeting.location, systemImage: "mappin.and.ellipse")

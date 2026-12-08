@@ -34,7 +34,9 @@ struct DashboardView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint("누르면 자리 비움으로 바꿀 수 있어")
                     HStack(spacing: 16) {
-                        MeetingCard(now: now)
+                        MeetingCard(now: now) { m in
+                            withAnimation(.easeInOut(duration: 0.4)) { bannerMeeting = nil; awayMeeting = m }
+                        }
                         WorkdayCard(now: now)
                     }
                     .frame(height: 190)
@@ -51,7 +53,7 @@ struct DashboardView: View {
                     .zIndex(2)
             }
             if let m = bannerMeeting {
-                MeetingBanner(meeting: m, now: now, onGo: {
+                MeetingBanner(meeting: m, now: now, overlaps: calendar.overlaps(m), onGo: {
                     withAnimation(.easeInOut(duration: 0.4)) { bannerMeeting = nil; awayMeeting = m }
                 }, onDismiss: {
                     withAnimation(.spring) { bannerMeeting = nil }
